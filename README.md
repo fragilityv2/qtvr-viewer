@@ -2,11 +2,13 @@
 
 A single-file, zero-dependency web player for legacy **QuickTime VR (`.mov`)** panoramas and object movies.
 
+**[Launch Live Viewer →](https://fragilityv2.github.io/qtvr-viewer/)**
+
 Everything runs **100% locally in your browser** (WebGL + pure-JS QuickTime & Cinepak decoders) — your files are never uploaded to a server.
 
 ## Included Examples
 
-Four classic Cinepak-encoded QuickTime VR 2.0 panoramas are included in [`examples/`](examples/) (`a2.mov`, `a3.mov`, `b1.mov`, `c1.mov`). When hosted on GitHub Pages, click **Try Examples** on the landing screen to explore them right away, or drag and drop your own `.mov` files.
+Four classic Cinepak-encoded QuickTime VR 2.0 panoramas are included in [`examples/`](examples/) (`a2.mov`, `a3.mov`, `b1.mov`, `c1.mov`). Click **Try Examples** on the landing screen to explore them right away, or drag and drop your own `.mov` files.
 
 ## Features
 
@@ -48,10 +50,3 @@ Four classic Cinepak-encoded QuickTime VR 2.0 panoramas are included in [`exampl
 ## Offline / Local Usage
 
 Because the entire app lives in [`index.html`](index.html), you can download it and double-click it directly in Safari, Chrome, or Firefox — no server or build step required.
-
-## Hosting on GitHub Pages
-
-1. Push this repository to GitHub.
-2. Go to **Settings → Pages**.
-3. Under **Build and deployment**, select **Deploy from a branch**, pick `main` and `/ (root)`, and click **Save**.
-4. Your live viewer will be available at `https://<your-username>.github.io/<repo-name>/`.
