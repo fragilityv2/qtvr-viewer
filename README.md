@@ -8,7 +8,7 @@ Everything runs **100% locally in your browser** (WebGL + pure-JS QuickTime & Ci
 
 ## Included Examples
 
-Four classic Cinepak-encoded QuickTime VR 2.0 panoramas are included in [`examples/`](examples/) (`a2.mov`, `a3.mov`, `b1.mov`, `c1.mov`). Click **Try Examples** on the landing screen to explore them right away, or drag and drop your own `.mov` files.
+Four classic Cinepak-encoded QuickTime VR 2.0 panoramas are included in [`examples/`](examples/) (`a2.mov`, `a3.mov`, `b1.mov`, `c1.mov`). Click **NIN VR** on the landing screen to explore them right away, or drag and drop your own `.mov` files.
 
 ## Features
 
