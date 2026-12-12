@@ -1,0 +1,3037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Explore legacy QuickTime VR (.mov) cylindrical, cubic, and object panoramas right in your browser — with built-in Cinepak decoding, WebGL 3D projection, and PNG/360° exports. 100% local, zero uploads.">
+<meta property="og:title" content="QuickTime VR Viewer">
+<meta property="og:description" content="Play legacy QuickTime VR (.mov) panoramas and object movies directly in your browser. Built-in Cinepak &amp; Photo-JPEG support, 100% client-side.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0c10'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%235b9cf6' stroke-width='3.5'/%3E%3Cellipse cx='32' cy='32' rx='20' ry='8.5' fill='none' stroke='%235b9cf6' stroke-width='3'/%3E%3Cellipse cx='32' cy='32' rx='9' ry='20' fill='none' stroke='%235b9cf6' stroke-width='3'/%3E%3C/svg%3E">
+<title>QTVR Viewer — QuickTime VR Panorama &amp; Object Player</title>
+<style>
+  :root {
+    --bg: #0b0c10;
+    --panel: rgba(18, 20, 27, 0.86);
+    --panel-solid: #14161e;
+    --border: rgba(255, 255, 255, 0.10);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --text: #eef0f6;
+    --muted: #939bb0;
+    --accent: #5b9cf6;
+    --accent-hover: #7bb2ff;
+    --accent-soft: rgba(91, 156, 246, 0.16);
+    --danger: #f06565;
+    --success: #45c78a;
+    --radius: 12px;
+    --shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  #app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* Viewport */
+  #stage {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background: radial-gradient(circle at 50% 45%, #161924 0%, #090a0e 100%);
+    overflow: hidden;
+  }
+
+  canvas#glCanvas, canvas#flatCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+  }
+
+  canvas#glCanvas { cursor: grab; }
+  canvas#glCanvas.dragging { cursor: grabbing; }
+  canvas#glCanvas.push-mode { cursor: move; }
+  canvas#flatCanvas { display: none; cursor: grab; background: #090a0e; }
+  canvas#flatCanvas.dragging { cursor: grabbing; }
+
+  /* Drop / Welcome Overlay */
+  #welcome {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    z-index: 20;
+    transition: opacity 0.25s ease;
+  }
+
+  #welcome.hidden {
+    display: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .drop-card {
+    width: 100%;
+    max-width: 520px;
+    background: rgba(20, 22, 30, 0.88);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 20px;
+    padding: 40px 34px;
+    text-align: center;
+    box-shadow: var(--shadow);
+    transition: border-color 0.2s, transform 0.2s, background 0.2s;
+  }
+
+  .drop-card.drag-over {
+    border-color: var(--accent);
+    background: rgba(30, 42, 66, 0.9);
+    transform: scale(1.015);
+  }
+
+  .drop-icon {
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 18px;
+    border-radius: 16px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(91, 156, 246, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+  }
+
+  .drop-card h1 {
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin-bottom: 8px;
+  }
+
+  .drop-card p {
+    color: var(--muted);
+    line-height: 1.55;
+    margin-bottom: 24px;
+    font-size: 13.5px;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    padding: 9px 16px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  }
+
+  .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255,255,255,0.28); }
+  .btn:active { transform: translateY(1px); }
+
+  .btn-primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #09111f;
+    font-weight: 600;
+  }
+  .btn-primary:hover { background: var(--accent-hover); border-color: transparent; }
+
+  .codec-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .pill {
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+
+  /* Global drag-over veil */
+  #dragVeil {
+    position: absolute;
+    inset: 12px;
+    border-radius: 16px;
+    border: 2px dashed var(--accent);
+    background: rgba(15, 25, 44, 0.72);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 60;
+    pointer-events: none;
+    font-size: 18px;
+    font-weight: 600;
+    color: #cfe3ff;
+  }
+  #dragVeil.visible { display: flex; }
+
+  /* Top Floating Bar */
+  #topBar {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 10px;
+    z-index: 30;
+    pointer-events: none;
+    transition: opacity 0.25s;
+  }
+
+  #topBar.hidden { opacity: 0; pointer-events: none; }
+
+  .bar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 5px 8px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+    pointer-events: auto;
+    max-width: 100%;
+  }
+
+  .bar-group.bar-left {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+  }
+
+  .bar-group.bar-right {
+    flex-shrink: 0;
+  }
+
+  #fileTitle {
+    font-weight: 600;
+    font-size: 13px;
+    padding: 0 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    max-width: 280px;
+  }
+
+  #fileSub {
+    font-size: 11.5px;
+    color: var(--muted);
+    padding-right: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .icon-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    height: 30px;
+    min-width: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.10); }
+  .icon-btn.active {
+    background: var(--accent);
+    color: #09111f;
+    font-weight: 600;
+    border-color: transparent;
+  }
+  .icon-btn.active:hover { background: var(--accent-hover); }
+  .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+  .divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+
+  /* Bottom HUD Bar */
+  #bottomBar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 6px 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    z-index: 15;
+    max-width: calc(100% - 28px);
+    overflow-x: auto;
+    transition: opacity 0.25s;
+  }
+
+  #bottomBar.hidden { opacity: 0; pointer-events: none; }
+
+  .readout {
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    color: var(--muted);
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+
+  .readout strong { color: var(--text); font-weight: 550; }
+
+  /* Compass mini indicator */
+  #compassWrap {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  /* Sidebar (File Playlist) */
+  #sidebar {
+    width: 260px;
+    flex-shrink: 0;
+    background: var(--panel-solid);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 25;
+    transition: margin-left 0.22s ease;
+  }
+
+  #sidebar.collapsed { margin-left: -260px; }
+
+  .side-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 12px 11px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .side-header h2 {
+    font-size: 12.5px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  #fileList {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .file-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .file-item:hover { background: rgba(255, 255, 255, 0.07); }
+  .file-item.active {
+    background: var(--accent-soft);
+    border-color: rgba(91, 156, 246, 0.45);
+  }
+
+  .file-thumb {
+    width: 100%;
+    height: 54px;
+    border-radius: 6px;
+    object-fit: cover;
+    background: #090b10;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .file-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .file-name {
+    font-weight: 550;
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-badge {
+    font-size: 10px;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: rgba(255,255,255,0.07);
+    padding: 2px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  .file-dims {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Inspector Drawer */
+  #inspector {
+    position: absolute;
+    top: 62px;
+    right: 14px;
+    width: 310px;
+    max-height: calc(100% - 140px);
+    overflow-y: auto;
+    background: var(--panel);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+    z-index: 18;
+    display: none;
+  }
+
+  #inspector.visible { display: block; }
+
+  #inspector h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    margin: 14px 0 6px;
+  }
+  #inspector > h3:first-child { margin-top: 0; }
+  #udtaSection { margin-top: 14px; }
+
+  .kv-grid {
+    display: grid;
+    grid-template-columns: 102px 1fr;
+    gap: 5px 10px;
+    font-size: 12px;
+  }
+  .kv-k { color: var(--muted); }
+  .kv-v {
+    color: var(--text);
+    word-break: break-word;
+    user-select: text;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .export-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .export-stack .btn {
+    width: 100%;
+    justify-content: center;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  /* Multi-node switcher */
+  #nodeBar {
+    position: absolute;
+    top: 62px;
+    left: 14px;
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 8px;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    z-index: 16;
+  }
+  #nodeBar.visible { display: flex; }
+
+  /* Toast & Loading */
+  #toast {
+    position: absolute;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-8px);
+    background: rgba(20, 24, 34, 0.94);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    box-shadow: var(--shadow);
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.error { border-color: rgba(240, 101, 101, 0.6); color: #ffb5b5; }
+
+  #loader {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(9, 10, 14, 0.65);
+    backdrop-filter: blur(4px);
+    z-index: 40;
+    flex-direction: column;
+    gap: 12px;
+  }
+  #loader.visible { display: flex; }
+
+  .spinner {
+    width: 34px;
+    height: 34px;
+    border: 3px solid rgba(255,255,255,0.14);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Help hint */
+  .kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.14);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: var(--text);
+  }
+
+  /* Custom scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.28); }
+
+  @media (max-width: 980px) {
+    #fileSub { display: none; }
+  }
+
+  @media (max-width: 720px) {
+    #sidebar { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: var(--shadow); }
+    #fileTitle { max-width: 150px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Playlist Sidebar -->
+  <aside id="sidebar" class="collapsed">
+    <div class="side-header">
+      <h2>Loaded Files (<span id="fileCount">0</span>)</h2>
+      <div style="display:flex;gap:4px;">
+        <button class="icon-btn" id="btnAddMore" title="Add .mov files">+ Add</button>
+        <button class="icon-btn" id="btnCloseSide" title="Hide sidebar">✕</button>
+      </div>
+    </div>
+    <div id="fileList"></div>
+  </aside>
+
+  <!-- Main Viewport -->
+  <main id="stage">
+    <canvas id="glCanvas"></canvas>
+    <canvas id="flatCanvas"></canvas>
+
+    <!-- Welcome / Drop screen -->
+    <div id="welcome">
+      <div class="drop-card" id="dropCard">
+        <div class="drop-icon">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <ellipse cx="12" cy="12" rx="9" ry="3.8"/>
+            <path d="M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/>
+          </svg>
+        </div>
+        <h1>QuickTime VR Viewer</h1>
+        <p>Drop one or more legacy QuickTime VR <strong>.mov</strong> files here to explore them in interactive 3D — 100% locally in your browser with no plugins or installs.</p>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btnOpenFiles">Open .mov Files</button>
+          <button class="btn" id="btnOpenFolder">Open Folder</button>
+          <button class="btn" id="btnLoadExamples">Try Examples</button>
+        </div>
+        <div class="codec-pills">
+          <span class="pill">QTVR 1.0 &amp; 2.0</span>
+          <span class="pill">Cylindrical &amp; Cubic</span>
+          <span class="pill">Object Movies</span>
+          <span class="pill">Cinepak (cvid)</span>
+          <span class="pill">Photo-JPEG</span>
+          <span class="pill">Compressed moov</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="dragVeil">Drop QuickTime VR .mov files to open</div>
+
+    <!-- Top Floating Bar -->
+    <header id="topBar" class="hidden">
+      <div class="bar-group bar-left">
+        <button class="icon-btn" id="btnToggleSide" title="Toggle file list (L)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <button class="icon-btn" id="btnPrevFile" title="Previous file ([)">◀</button>
+        <button class="icon-btn" id="btnNextFile" title="Next file (])">▶</button>
+        <div class="divider"></div>
+        <span id="fileTitle">Untitled</span>
+        <span id="fileSub"></span>
+      </div>
+
+      <div class="bar-group bar-right">
+        <button class="icon-btn" id="btnOpenTop" title="Open more .mov files">+ Open</button>
+        <div class="divider"></div>
+        <button class="icon-btn active" id="btnMode3D" title="3D Perspective Panorama (1)">3D View</button>
+        <button class="icon-btn" id="btnModeFlat" title="Flat Stitched Strip (2)">Flat Strip</button>
+        <div class="divider"></div>
+        <button class="icon-btn" id="btnInspector" title="Info &amp; Export (I)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          Info &amp; Export
+        </button>
+        <button class="icon-btn" id="btnFullscreen" title="Fullscreen (F)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Multi-node selector (shown only for multi-node QTVR files) -->
+    <div id="nodeBar">
+      <span style="font-size:11.5px;color:var(--muted);padding-left:4px;">Node:</span>
+      <select id="nodeSelect" style="background:#1c202c;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:12px;"></select>
+    </div>
+
+    <!-- Inspector & Export Drawer -->
+    <aside id="inspector">
+      <h3>Panorama Info</h3>
+      <div class="kv-grid" id="metaInfo"></div>
+
+      <div id="udtaSection" style="display:none;">
+        <h3>Embedded Metadata</h3>
+        <div class="kv-grid" id="udtaInfo"></div>
+      </div>
+
+      <h3>Export &amp; Archive</h3>
+      <div class="export-stack">
+        <button class="btn" id="btnExportStrip">Download Stitched Panorama (PNG)</button>
+        <button class="btn" id="btnExportEqui">Download 360° Equirectangular (2:1 PNG)</button>
+        <button class="btn" id="btnExportView">Snapshot Current View (PNG)</button>
+      </div>
+
+      <h3>Controls</h3>
+      <div style="color:var(--muted);font-size:11.5px;line-height:1.7;">
+        <div><span class="kbd">Drag</span> or <span class="kbd">Arrows</span> / <span class="kbd">WASD</span> — Pan &amp; tilt</div>
+        <div><span class="kbd">Scroll</span> / <span class="kbd">+</span> <span class="kbd">-</span> / <span class="kbd">Shift</span> <span class="kbd">Ctrl</span> — Zoom</div>
+        <div><span class="kbd">Space</span> — Auto-rotate &nbsp; <span class="kbd">R</span> — Reset view</div>
+        <div><span class="kbd">[</span> <span class="kbd">]</span> — Prev / Next file &nbsp; <span class="kbd">F</span> — Fullscreen</div>
+      </div>
+    </aside>
+
+    <!-- Bottom Controls HUD -->
+    <footer id="bottomBar" class="hidden">
+      <div id="compassWrap" title="Viewing direction">
+        <svg id="compassNeedle" width="20" height="20" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
+          <polygon points="12,3 15,12 12,10 9,12" fill="#5b9cf6"/>
+          <polygon points="12,21 15,12 12,14 9,12" fill="rgba(255,255,255,0.3)"/>
+        </svg>
+      </div>
+      <span class="readout" id="hudAngles">Pan <strong>0°</strong> · Tilt <strong>0°</strong> · FOV <strong>65°</strong></span>
+      <div class="divider"></div>
+      <button class="icon-btn" id="btnZoomOut" title="Zoom out (-)">−</button>
+      <button class="icon-btn" id="btnZoomIn" title="Zoom in (+)">+</button>
+      <button class="icon-btn" id="btnReset" title="Reset view (R)">Reset</button>
+      <div class="divider"></div>
+      <button class="icon-btn" id="btnAutoSpin" title="Toggle auto-rotate (Space)">Auto-Spin</button>
+      <button class="icon-btn" id="btnDragStyle" title="Switch between Grab drag and classic QuickTime Push drag">Drag: Grab</button>
+    </footer>
+
+    <div id="toast"></div>
+    <div id="loader">
+      <div class="spinner"></div>
+      <div id="loaderText" style="color:var(--muted);font-size:13px;">Decoding QuickTime VR…</div>
+    </div>
+  </main>
+</div>
+
+<input type="file" id="fileInput" accept=".mov,.qt,.qtvr,video/quicktime" multiple style="display:none">
+<input type="file" id="folderInput" webkitdirectory multiple style="display:none">
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. PURE-JS CINEPAK (cvid) DECODER
+  // =========================================================================
+  function clamp255(v) {
+    return v < 0 ? 0 : (v > 255 ? 255 : v);
+  }
+
+  class CinepakDecoder {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.rgba = new Uint8ClampedArray(width * height * 4);
+      for (let i = 3; i < this.rgba.length; i += 4) this.rgba[i] = 255;
+      // Persist strip codebooks across inter-frames if needed
+      this.stripCodebooks = [];
+    }
+
+    _makeCodebook() {
+      // 256 entries * 4 pixels * 3 channels (RGB)
+      return new Uint8Array(256 * 12);
+    }
+
+    _readEntry(buf, pos, cb, idx, isGray) {
+      const y0 = buf[pos];
+      const y1 = buf[pos + 1];
+      const y2 = buf[pos + 2];
+      const y3 = buf[pos + 3];
+      let u = 0, v = 0;
+      if (!isGray) {
+        u = (buf[pos + 4] << 24) >> 24;
+        v = (buf[pos + 5] << 24) >> 24;
+      }
+      const rOff = v << 1;
+      const gOff = -(u >> 1) - v;
+      const bOff = u << 1;
+      const o = idx * 12;
+      cb[o]      = clamp255(y0 + rOff); cb[o + 1]  = clamp255(y0 + gOff); cb[o + 2]  = clamp255(y0 + bOff);
+      cb[o + 3]  = clamp255(y1 + rOff); cb[o + 4]  = clamp255(y1 + gOff); cb[o + 5]  = clamp255(y1 + bOff);
+      cb[o + 6]  = clamp255(y2 + rOff); cb[o + 7]  = clamp255(y2 + gOff); cb[o + 8]  = clamp255(y2 + bOff);
+      cb[o + 9]  = clamp255(y3 + rOff); cb[o + 10] = clamp255(y3 + gOff); cb[o + 11] = clamp255(y3 + bOff);
+    }
+
+    _putV4(rgba, w, h, x, y, v4, i0, i1, i2, i3) {
+      const o0 = i0 * 12, o1 = i1 * 12, o2 = i2 * 12, o3 = i3 * 12;
+      const blocks = [
+        [0, 0, o0], [2, 0, o1],
+        [0, 2, o2], [2, 2, o3]
+      ];
+      for (let b = 0; b < 4; b++) {
+        const bx = x + blocks[b][0];
+        const by = y + blocks[b][1];
+        const bo = blocks[b][2];
+        if (by < h) {
+          const row0 = by * w * 4;
+          if (bx < w) {
+            const p = row0 + bx * 4;
+            rgba[p] = v4[bo]; rgba[p + 1] = v4[bo + 1]; rgba[p + 2] = v4[bo + 2]; rgba[p + 3] = 255;
+          }
+          if (bx + 1 < w) {
+            const p = row0 + (bx + 1) * 4;
+            rgba[p] = v4[bo + 3]; rgba[p + 1] = v4[bo + 4]; rgba[p + 2] = v4[bo + 5]; rgba[p + 3] = 255;
+          }
+        }
+        if (by + 1 < h) {
+          const row1 = (by + 1) * w * 4;
+          if (bx < w) {
+            const p = row1 + bx * 4;
+            rgba[p] = v4[bo + 6]; rgba[p + 1] = v4[bo + 7]; rgba[p + 2] = v4[bo + 8]; rgba[p + 3] = 255;
+          }
+          if (bx + 1 < w) {
+            const p = row1 + (bx + 1) * 4;
+            rgba[p] = v4[bo + 9]; rgba[p + 1] = v4[bo + 10]; rgba[p + 2] = v4[bo + 11]; rgba[p + 3] = 255;
+          }
+        }
+      }
+    }
+
+    _putV1(rgba, w, h, x, y, v1, idx) {
+      const o = idx * 12;
+      for (let dy = 0; dy < 4; dy++) {
+        const yy = y + dy;
+        if (yy >= h) break;
+        const row = yy * w * 4;
+        const coRow = (dy >> 1) * 6;
+        for (let dx = 0; dx < 4; dx++) {
+          const xx = x + dx;
+          if (xx >= w) break;
+          const co = o + coRow + (dx >> 1) * 3;
+          const p = row + xx * 4;
+          rgba[p] = v1[co]; rgba[p + 1] = v1[co + 1]; rgba[p + 2] = v1[co + 2]; rgba[p + 3] = 255;
+        }
+      }
+    }
+
+    decodeFrame(buf) {
+      if (buf.length < 10) return this.rgba;
+      const flags = buf[0];
+      const nStrips = (buf[8] << 8) | buf[9];
+      let pos = 10;
+      let yCur = 0;
+      const w = this.width;
+      const h = this.height;
+      const rgba = this.rgba;
+
+      for (let si = 0; si < nStrips; si++) {
+        if (pos + 12 > buf.length) break;
+        const sid = (buf[pos] << 8) | buf[pos + 1];
+        const ssz = (buf[pos + 2] << 8) | buf[pos + 3];
+        let y0 = (buf[pos + 4] << 8) | buf[pos + 5];
+        const x0 = (buf[pos + 6] << 8) | buf[pos + 7];
+        let y1 = (buf[pos + 8] << 8) | buf[pos + 9];
+        const x1 = (buf[pos + 10] << 8) | buf[pos + 11];
+
+        if (si > 0 && y0 === 0) {
+          y0 = yCur;
+          y1 = yCur + y1;
+        }
+        yCur = y1;
+
+        if (!this.stripCodebooks[si]) {
+          this.stripCodebooks[si] = {
+            v4: this._makeCodebook(),
+            v1: this._makeCodebook()
+          };
+        }
+        // Keyframe strip inheriting previous strip's codebooks (standard QuickTime Cinepak!)
+        if (si > 0 && (flags & 1) === 0 && sid === 0x1100) {
+          this.stripCodebooks[si].v4.set(this.stripCodebooks[si - 1].v4);
+          this.stripCodebooks[si].v1.set(this.stripCodebooks[si - 1].v1);
+        }
+
+        const v4 = this.stripCodebooks[si].v4;
+        const v1 = this.stripCodebooks[si].v1;
+        let cpos = pos + 12;
+        const cend = Math.min(pos + ssz, buf.length);
+
+        while (cpos + 4 <= cend) {
+          const cid = (buf[cpos] << 8) | buf[cpos + 1];
+          const csz = (buf[cpos + 2] << 8) | buf[cpos + 3];
+          if (csz < 4) break;
+          let p = cpos + 4;
+          const bend = Math.min(cpos + csz, cend);
+
+          if (cid === 0x2000 || cid === 0x2200 || cid === 0x2400 || cid === 0x2600) {
+            const cb = (cid === 0x2000 || cid === 0x2400) ? v4 : v1;
+            const isGray = (cid === 0x2400 || cid === 0x2600);
+            const step = isGray ? 4 : 6;
+            let idx = 0;
+            while (p + step <= bend && idx < 256) {
+              this._readEntry(buf, p, cb, idx++, isGray);
+              p += step;
+            }
+          } else if (cid === 0x2100 || cid === 0x2300 || cid === 0x2500 || cid === 0x2700) {
+            const cb = (cid === 0x2100 || cid === 0x2500) ? v4 : v1;
+            const isGray = (cid === 0x2500 || cid === 0x2700);
+            const step = isGray ? 4 : 6;
+            let idx = 0;
+            while (p + 4 <= bend && idx < 256) {
+              const mask = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+              p += 4;
+              for (let bit = 31; bit >= 0 && idx < 256; bit--) {
+                if ((mask >>> bit) & 1) {
+                  if (p + step > bend) break;
+                  this._readEntry(buf, p, cb, idx, isGray);
+                  p += step;
+                }
+                idx++;
+              }
+            }
+          } else if (cid === 0x3000) {
+            let x = x0, y = y0;
+            while (p + 4 <= bend && y < y1) {
+              const mask = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+              p += 4;
+              for (let bit = 31; bit >= 0 && y < y1; bit--) {
+                if ((mask >>> bit) & 1) {
+                  if (p + 4 > bend) break;
+                  this._putV4(rgba, w, h, x, y, v4, buf[p], buf[p + 1], buf[p + 2], buf[p + 3]);
+                  p += 4;
+                } else {
+                  if (p >= bend) break;
+                  this._putV1(rgba, w, h, x, y, v1, buf[p++]);
+                }
+                x += 4;
+                if (x >= x1) { x = x0; y += 4; }
+              }
+            }
+          } else if (cid === 0x3100) {
+            let x = x0, y = y0;
+            let flagWord = 0, flagBits = 0;
+            const nextBit = () => {
+              if (flagBits === 0) {
+                if (p + 4 > bend) return -1;
+                flagWord = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+                p += 4;
+                flagBits = 32;
+              }
+              flagBits--;
+              return (flagWord >>> flagBits) & 1;
+            };
+            while (y < y1) {
+              const b0 = nextBit();
+              if (b0 < 0) break;
+              if (b0 === 1) {
+                const b1 = nextBit();
+                if (b1 < 0) break;
+                if (b1 === 1) {
+                  if (p + 4 > bend) break;
+                  this._putV4(rgba, w, h, x, y, v4, buf[p], buf[p + 1], buf[p + 2], buf[p + 3]);
+                  p += 4;
+                } else {
+                  if (p >= bend) break;
+                  this._putV1(rgba, w, h, x, y, v1, buf[p++]);
+                }
+              }
+              x += 4;
+              if (x >= x1) { x = x0; y += 4; }
+            }
+          } else if (cid === 0x3200) {
+            let x = x0, y = y0;
+            while (p < bend && y < y1) {
+              this._putV1(rgba, w, h, x, y, v1, buf[p++]);
+              x += 4;
+              if (x >= x1) { x = x0; y += 4; }
+            }
+          }
+
+          cpos += csz;
+        }
+
+        if (ssz < 12) break;
+        pos += ssz;
+      }
+
+      return rgba;
+    }
+  }
+
+  // =========================================================================
+  // 2. QUICKTIME RAW / RLE (ANIMATION) DECODERS (BONUS LEGACY CODEC SUPPORT)
+  // =========================================================================
+  function decodeRawRGB(buf, w, h, depth) {
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    if (depth === 32) {
+      for (let i = 0, p = 0; i < rgba.length && p + 3 < buf.length; i += 4, p += 4) {
+        rgba[i] = buf[p + 1]; rgba[i + 1] = buf[p + 2]; rgba[i + 2] = buf[p + 3]; rgba[i + 3] = 255;
+      }
+    } else if (depth === 24) {
+      for (let i = 0, p = 0; i < rgba.length && p + 2 < buf.length; i += 4, p += 3) {
+        rgba[i] = buf[p]; rgba[i + 1] = buf[p + 1]; rgba[i + 2] = buf[p + 2]; rgba[i + 3] = 255;
+      }
+    } else if (depth === 16) {
+      for (let i = 0, p = 0; i < rgba.length && p + 1 < buf.length; i += 4, p += 2) {
+        const px = (buf[p] << 8) | buf[p + 1];
+        rgba[i] = ((px >> 10) & 31) * 255 / 31;
+        rgba[i + 1] = ((px >> 5) & 31) * 255 / 31;
+        rgba[i + 2] = (px & 31) * 255 / 31;
+        rgba[i + 3] = 255;
+      }
+    }
+    return rgba;
+  }
+
+  function decodeQTRLE(buf, w, h, depth, prevRgba) {
+    const rgba = prevRgba ? new Uint8ClampedArray(prevRgba) : new Uint8ClampedArray(w * h * 4);
+    if (!prevRgba) {
+      for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+    }
+    if (buf.length < 8) return rgba;
+    const header = (buf[4] << 8) | buf[5];
+    let p = 6;
+    let startLine = 0, numLines = h;
+    if (header & 0x0008) {
+      startLine = (buf[p] << 8) | buf[p + 1];
+      numLines = (buf[p + 4] << 8) | buf[p + 5];
+      p += 8;
+    }
+    const bpp = depth === 32 ? 4 : (depth === 24 ? 3 : 2);
+    for (let line = 0; line < numLines && p < buf.length; line++) {
+      const y = startLine + line;
+      if (y >= h) break;
+      let skip = buf[p++];
+      if (skip === 0) break;
+      let x = skip - 1;
+      while (p < buf.length) {
+        const code = (buf[p++] << 24) >> 24;
+        if (code === 0) {
+          if (p >= buf.length) break;
+          x += buf[p++] - 1;
+        } else if (code === -1) {
+          break;
+        } else if (code < -1) {
+          const count = -code;
+          if (p + bpp > buf.length) break;
+          let r = 0, g = 0, b = 0;
+          if (depth === 32) { r = buf[p + 1]; g = buf[p + 2]; b = buf[p + 3]; }
+          else if (depth === 24) { r = buf[p]; g = buf[p + 1]; b = buf[p + 2]; }
+          else {
+            const px = (buf[p] << 8) | buf[p + 1];
+            r = ((px >> 10) & 31) * 255 / 31; g = ((px >> 5) & 31) * 255 / 31; b = (px & 31) * 255 / 31;
+          }
+          p += bpp;
+          for (let k = 0; k < count && x < w; k++, x++) {
+            const off = (y * w + x) * 4;
+            rgba[off] = r; rgba[off + 1] = g; rgba[off + 2] = b; rgba[off + 3] = 255;
+          }
+        } else {
+          for (let k = 0; k < code && p + bpp <= buf.length; k++, x++) {
+            if (x < w) {
+              const off = (y * w + x) * 4;
+              if (depth === 32) { rgba[off] = buf[p + 1]; rgba[off + 1] = buf[p + 2]; rgba[off + 2] = buf[p + 3]; }
+              else if (depth === 24) { rgba[off] = buf[p]; rgba[off + 1] = buf[p + 1]; rgba[off + 2] = buf[p + 2]; }
+              else {
+                const px = (buf[p] << 8) | buf[p + 1];
+                rgba[off] = ((px >> 10) & 31) * 255 / 31;
+                rgba[off + 1] = ((px >> 5) & 31) * 255 / 31;
+                rgba[off + 2] = (px & 31) * 255 / 31;
+              }
+              rgba[off + 3] = 255;
+            }
+            p += bpp;
+          }
+        }
+      }
+    }
+    return rgba;
+  }
+
+  // =========================================================================
+  // 3. QUICKTIME (.mov) & QTVR ATOM PARSER
+  // =========================================================================
+  function readFourCC(bytes, pos) {
+    return String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+  }
+
+  function listAtoms(view, start, end) {
+    const out = [];
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    let pos = start;
+    while (pos + 8 <= end) {
+      let size = view.getUint32(pos, false);
+      const type = readFourCC(bytes, pos + 4);
+      let hdr = 8;
+      if (size === 0) {
+        size = end - pos;
+      } else if (size === 1) {
+        if (pos + 16 > end) break;
+        const hi = view.getUint32(pos + 8, false);
+        const lo = view.getUint32(pos + 12, false);
+        size = hi * 4294967296 + lo;
+        hdr = 16;
+      }
+      if (size < hdr || pos + size > end) break;
+      out.push({ type, start: pos + hdr, end: pos + size, size, rawStart: pos });
+      pos += size;
+    }
+    return out;
+  }
+
+  function findAtom(view, start, end, type) {
+    return listAtoms(view, start, end).find(a => a.type === type) || null;
+  }
+
+  async function decompressZlib(u8) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('This browser does not support DecompressionStream for compressed cmov QuickTime headers.');
+    }
+    const ds = new DecompressionStream('deflate');
+    const writer = ds.writable.getWriter();
+    writer.write(u8);
+    writer.close();
+    const chunks = [];
+    const reader = ds.readable.getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+    }
+    const total = chunks.reduce((a, c) => a + c.length, 0);
+    const merged = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) { merged.set(c, off); off += c.length; }
+    return merged;
+  }
+
+  function parseQTAtomContainer(bytes) {
+    // 12-byte QTAtomContainer header (10 reserved + 2 lock count), then root QTAtoms
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    function walk(pos, end) {
+      const nodes = [];
+      while (pos + 20 <= end) {
+        const size = view.getUint32(pos, false);
+        const type = readFourCC(bytes, pos + 4);
+        const id = view.getUint32(pos + 8, false);
+        const childCount = view.getUint16(pos + 14, false);
+        if (size < 20 || pos + size > end) break;
+        const body = bytes.subarray(pos + 20, pos + size);
+        const children = childCount > 0 ? walk(pos + 20, pos + size) : [];
+        nodes.push({ type, id, childCount, body, children });
+        pos += size;
+      }
+      return nodes;
+    }
+    if (bytes.length < 32) return [];
+    // Usually starts at offset 12 with 'sean', sometimes starts directly at 0
+    const at12 = readFourCC(bytes, 16);
+    if (at12 === 'sean' || view.getUint32(12, false) <= bytes.length - 12) {
+      return walk(12, bytes.length);
+    }
+    return walk(0, bytes.length);
+  }
+
+  function findQTAtom(nodes, type) {
+    for (const n of nodes) {
+      if (n.type === type) return n;
+      if (n.children && n.children.length) {
+        const found = findQTAtom(n.children, type);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function findAllQTAtoms(nodes, type, acc = []) {
+    for (const n of nodes) {
+      if (n.type === type) acc.push(n);
+      if (n.children && n.children.length) findAllQTAtoms(n.children, type, acc);
+    }
+    return acc;
+  }
+
+  function decodeMacRoman(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i++) {
+      const c = u8[i];
+      if (c === 13) s += '\n';
+      else if (c >= 32 && c < 127) s += String.fromCharCode(c);
+      else if (c === 0xA9) s += '©';
+      else if (c >= 128) s += String.fromCharCode(c);
+    }
+    return s.trim();
+  }
+
+  function parseUdta(view, bytes, udtaAtom) {
+    const meta = {};
+    let controllerType = null;
+    if (!udtaAtom) return { meta, controllerType };
+    const labels = {
+      '\xA9nam': 'Title',
+      '\xA9cpy': 'Copyright',
+      '\xA9inf': 'Info',
+      '\xA9aut': 'Author',
+      '\xA9day': 'Date',
+      '\xA9des': 'Description',
+      '\xA9cmt': 'Comment',
+      '\xA9swr': 'Software',
+      'name': 'Name'
+    };
+    for (const a of listAtoms(view, udtaAtom.start, udtaAtom.end)) {
+      const body = bytes.subarray(a.start, a.end);
+      if (a.type === 'ctyp' && body.length >= 4) {
+        controllerType = readFourCC(body, 0);
+      } else if (labels[a.type] && body.length >= 4) {
+        const len = (body[0] << 8) | body[1];
+        const textBytes = (len > 0 && len + 4 <= body.length) ? body.subarray(4, 4 + len) : body;
+        const txt = decodeMacRoman(textBytes);
+        if (txt) meta[labels[a.type]] = txt;
+      }
+    }
+    return { meta, controllerType };
+  }
+
+  function parseTrack(moovView, moovBytes, fileBytes, trakAtom) {
+    const tkhd = findAtom(moovView, trakAtom.start, trakAtom.end, 'tkhd');
+    let trackId = 0, tkWidth = 0, tkHeight = 0;
+    if (tkhd) {
+      const ver = moovBytes[tkhd.start];
+      if (ver === 1) {
+        trackId = moovView.getUint32(tkhd.start + 20, false);
+        tkWidth = moovView.getUint32(tkhd.start + 88, false) / 65536;
+        tkHeight = moovView.getUint32(tkhd.start + 92, false) / 65536;
+      } else {
+        trackId = moovView.getUint32(tkhd.start + 12, false);
+        tkWidth = moovView.getUint32(tkhd.start + 76, false) / 65536;
+        tkHeight = moovView.getUint32(tkhd.start + 80, false) / 65536;
+      }
+    }
+
+    const tref = findAtom(moovView, trakAtom.start, trakAtom.end, 'tref');
+    const refs = {};
+    if (tref) {
+      for (const r of listAtoms(moovView, tref.start, tref.end)) {
+        const ids = [];
+        for (let p = r.start; p + 4 <= r.end; p += 4) ids.push(moovView.getUint32(p, false));
+        refs[r.type] = ids;
+      }
+    }
+
+    const mdia = findAtom(moovView, trakAtom.start, trakAtom.end, 'mdia');
+    if (!mdia) return null;
+    const hdlr = findAtom(moovView, mdia.start, mdia.end, 'hdlr');
+    const subType = hdlr ? readFourCC(moovBytes, hdlr.start + 8) : '';
+    const minf = findAtom(moovView, mdia.start, mdia.end, 'minf');
+    if (!minf) return null;
+    const stbl = findAtom(moovView, minf.start, minf.end, 'stbl');
+    if (!stbl) return null;
+
+    const stsd = findAtom(moovView, stbl.start, stbl.end, 'stsd');
+    const stsz = findAtom(moovView, stbl.start, stbl.end, 'stsz');
+    const stsc = findAtom(moovView, stbl.start, stbl.end, 'stsc');
+    const stco = findAtom(moovView, stbl.start, stbl.end, 'stco');
+    const co64 = findAtom(moovView, stbl.start, stbl.end, 'co64');
+    if (!stsz || !stsc || (!stco && !co64)) return null;
+
+    let codec = '', width = 0, height = 0, depth = 24, stsdRaw = null;
+    if (stsd && stsd.end - stsd.start >= 16) {
+      stsdRaw = moovBytes.subarray(stsd.start, stsd.end);
+      codec = readFourCC(moovBytes, stsd.start + 12);
+      if (subType === 'vide' && stsd.end - stsd.start >= 44) {
+        width = moovView.getUint16(stsd.start + 40, false);
+        height = moovView.getUint16(stsd.start + 42, false);
+        if (stsd.end - stsd.start >= 92) {
+          depth = moovView.getUint16(stsd.start + 90, false) & 0x1F;
+          if (depth === 0) depth = 24;
+        }
+      }
+    }
+
+    // Read sample sizes
+    const constSize = moovView.getUint32(stsz.start + 4, false);
+    const sampleCount = moovView.getUint32(stsz.start + 8, false);
+    const sizes = new Uint32Array(sampleCount);
+    if (constSize > 0) {
+      sizes.fill(constSize);
+    } else {
+      for (let i = 0; i < sampleCount; i++) {
+        sizes[i] = moovView.getUint32(stsz.start + 12 + i * 4, false);
+      }
+    }
+
+    // Read chunk offsets
+    const chunks = [];
+    if (stco) {
+      const cnt = moovView.getUint32(stco.start + 4, false);
+      for (let i = 0; i < cnt; i++) chunks.push(moovView.getUint32(stco.start + 8 + i * 4, false));
+    } else {
+      const cnt = moovView.getUint32(co64.start + 4, false);
+      for (let i = 0; i < cnt; i++) {
+        const hi = moovView.getUint32(co64.start + 8 + i * 8, false);
+        const lo = moovView.getUint32(co64.start + 12 + i * 8, false);
+        chunks.push(hi * 4294967296 + lo);
+      }
+    }
+
+    // Read sample-to-chunk
+    const scCnt = moovView.getUint32(stsc.start + 4, false);
+    const stscEntries = [];
+    for (let i = 0; i < scCnt; i++) {
+      const p = stsc.start + 8 + i * 12;
+      stscEntries.push({
+        firstChunk: moovView.getUint32(p, false),
+        samplesPerChunk: moovView.getUint32(p + 4, false),
+        descIdx: moovView.getUint32(p + 8, false)
+      });
+    }
+
+    // Build sample byte slices
+    const samples = [];
+    let sidx = 0;
+    for (let ci = 0; ci < chunks.length && sidx < sampleCount; ci++) {
+      const chunkNum = ci + 1;
+      let spc = stscEntries[0]?.samplesPerChunk || 1;
+      for (let j = 0; j < stscEntries.length; j++) {
+        if (chunkNum >= stscEntries[j].firstChunk) spc = stscEntries[j].samplesPerChunk;
+      }
+      let cur = chunks[ci];
+      for (let k = 0; k < spc && sidx < sampleCount; k++) {
+        const sz = sizes[sidx++];
+        if (cur + sz <= fileBytes.length) {
+          samples.push(fileBytes.subarray(cur, cur + sz));
+        }
+        cur += sz;
+      }
+    }
+
+    return { trackId, subType, codec, width, height, depth, tkWidth, tkHeight, refs, samples, stsdRaw };
+  }
+
+  function parsePdatAtom(body) {
+    if (body.length < 76) return null;
+    const v = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    const majorVersion = v.getUint16(0, false);
+    const minorVersion = v.getUint16(2, false);
+    const imageTrackRefIndex = v.getUint32(4, false);
+    const hotSpotTrackRefIndex = v.getUint32(8, false);
+    const minPan = v.getFloat32(12, false);
+    const maxPan = v.getFloat32(16, false);
+    const minTilt = v.getFloat32(20, false);
+    const maxTilt = v.getFloat32(24, false);
+    const minFOV = v.getFloat32(28, false);
+    const maxFOV = v.getFloat32(32, false);
+    const defaultPan = v.getFloat32(36, false);
+    const defaultTilt = v.getFloat32(40, false);
+    const defaultFOV = v.getFloat32(44, false);
+    const imageSizeX = v.getUint32(48, false);
+    const imageSizeY = v.getUint32(52, false);
+    const framesX = v.getUint16(56, false);
+    const framesY = v.getUint16(58, false);
+    const flags = v.getUint32(72, false);
+    const panoType = body.length >= 80 ? readFourCC(body, 76) : '\0\0\0\0';
+    return {
+      majorVersion, minorVersion, imageTrackRefIndex, hotSpotTrackRefIndex,
+      minPan, maxPan, minTilt, maxTilt, minFOV, maxFOV,
+      defaultPan, defaultTilt, defaultFOV,
+      imageSizeX, imageSizeY, framesX, framesY, flags, panoType
+    };
+  }
+
+  async function decodeVideoSampleToRGBA(sample, codec, width, height, depth, cinepakDecoder, prevRgba) {
+    if (codec === 'cvid') {
+      return new Uint8ClampedArray(cinepakDecoder.decodeFrame(sample));
+    }
+    if (codec === 'raw ') {
+      return decodeRawRGB(sample, width, height, depth);
+    }
+    if (codec === 'rle ') {
+      return decodeQTRLE(sample, width, height, depth, prevRgba);
+    }
+    // Browser-native image codecs: Photo-JPEG, Motion-JPEG, PNG, GIF, BMP
+    if (codec === 'jpeg' || codec === 'mjpa' || codec === 'mjpb' || codec === 'dmb1' ||
+        codec === 'png ' || codec === 'gif ' || codec === 'WRLE' || codec === 'bmp ') {
+      const mime = codec === 'png ' ? 'image/png' : (codec === 'gif ' ? 'image/gif' : 'image/jpeg');
+      const blob = new Blob([sample], { type: mime });
+      const bmp = await createImageBitmap(blob);
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      return ctx.getImageData(0, 0, c.width, c.height).data;
+    }
+    throw new Error(`Unsupported video codec "${codec}". Supported codecs: Cinepak (cvid), Photo-JPEG (jpeg), PNG, GIF, Raw RGB, and QuickTime RLE.`);
+  }
+
+  async function parseQTVRFile(arrayBuffer, fileName) {
+    const fileBytes = new Uint8Array(arrayBuffer);
+    const fileView = new DataView(arrayBuffer);
+    const topAtoms = listAtoms(fileView, 0, fileBytes.length);
+    const moovAtom = topAtoms.find(a => a.type === 'moov');
+    if (!moovAtom) {
+      throw new Error('Not a valid QuickTime (.mov) file — no moov header found.');
+    }
+
+    // Handle compressed moov (cmov -> dcom + cmvd)
+    let moovBytes = fileBytes;
+    let moovView = fileView;
+    let moovStart = moovAtom.start;
+    let moovEnd = moovAtom.end;
+
+    const cmovAtom = findAtom(fileView, moovStart, moovEnd, 'cmov');
+    if (cmovAtom) {
+      const cmvd = findAtom(fileView, cmovAtom.start, cmovAtom.end, 'cmvd');
+      if (!cmvd) throw new Error('Compressed QuickTime header (cmov) is missing cmvd data.');
+      const compressed = fileBytes.subarray(cmvd.start + 4, cmvd.end);
+      const decompressed = await decompressZlib(compressed);
+      moovBytes = decompressed;
+      moovView = new DataView(decompressed.buffer, decompressed.byteOffset, decompressed.byteLength);
+      // Decompressed payload usually begins with a 'moov' atom
+      const innerMoov = findAtom(moovView, 0, decompressed.length, 'moov');
+      if (innerMoov) {
+        moovStart = innerMoov.start;
+        moovEnd = innerMoov.end;
+      } else {
+        moovStart = 0;
+        moovEnd = decompressed.length;
+      }
+    }
+
+    const moovChildren = listAtoms(moovView, moovStart, moovEnd);
+    const udtaAtom = moovChildren.find(a => a.type === 'udta');
+    const { meta: udtaMeta, controllerType } = parseUdta(moovView, moovBytes, udtaAtom);
+
+    const tracks = [];
+    for (const a of moovChildren) {
+      if (a.type === 'trak') {
+        const t = parseTrack(moovView, moovBytes, fileBytes, a);
+        if (t) tracks.push(t);
+      }
+    }
+
+    const videTracks = tracks.filter(t => t.subType === 'vide');
+    if (videTracks.length === 0) {
+      throw new Error('No video/image track found inside this QuickTime file.');
+    }
+
+    const panoTrack = tracks.find(t => t.subType === 'pano');
+    const stpnTrack = tracks.find(t => t.subType === 'STpn'); // QTVR 1.0
+    const objeTrack = tracks.find(t => t.subType === 'obje');
+    const qtvrTrack = tracks.find(t => t.subType === 'qtvr');
+
+    // Check for Object Movie
+    if (objeTrack || controllerType === 'obje') {
+      return await buildObjectMovie(fileName, objeTrack, videTracks, udtaMeta);
+    }
+
+    // Parse QTVR 2.0/2.1 Panorama nodes
+    if (panoTrack && panoTrack.samples.length > 0) {
+      const nodes = [];
+      let sampleCursor = 0;
+
+      // Read node names from qtvr track if present
+      const nodeNames = [];
+      if (qtvrTrack) {
+        for (const qs of qtvrTrack.samples) {
+          const qt = parseQTAtomContainer(qs);
+          const ndhd = findQTAtom(qt, 'ndhd');
+          const nameAtom = findQTAtom(qt, 'name');
+          nodeNames.push(nameAtom ? decodeMacRoman(nameAtom.body) : '');
+        }
+      }
+
+      for (let ni = 0; ni < panoTrack.samples.length; ni++) {
+        const qtNodes = parseQTAtomContainer(panoTrack.samples[ni]);
+        const pdatAtom = findQTAtom(qtNodes, 'pdat');
+        const cufaAtom = findQTAtom(qtNodes, 'cufa');
+        const pdat = pdatAtom ? parsePdatAtom(pdatAtom.body) : null;
+
+        // Resolve image video track via tref.imgt
+        let imgTrack = null;
+        if (pdat && panoTrack.refs.imgt && pdat.imageTrackRefIndex >= 1) {
+          const targetId = panoTrack.refs.imgt[pdat.imageTrackRefIndex - 1];
+          imgTrack = videTracks.find(t => t.trackId === targetId) || null;
+        }
+        if (!imgTrack) {
+          // Pick largest resolution video track
+          imgTrack = videTracks.slice().sort((a, b) => (b.width * b.height * b.samples.length) - (a.width * a.height * a.samples.length))[0];
+        }
+
+        const isCubic = (pdat && pdat.panoType === 'cube') || !!cufaAtom;
+        if (isCubic) {
+          const perFaceX = (pdat && pdat.framesX > 0) ? pdat.framesX : 1;
+          const perFaceY = (pdat && pdat.framesY > 0) ? pdat.framesY : 1;
+          let tilesPerNode = 6 * perFaceX * perFaceY;
+          if (panoTrack.samples.length === 1) tilesPerNode = imgTrack.samples.length;
+          const nodeSamples = imgTrack.samples.slice(sampleCursor, sampleCursor + tilesPerNode);
+          sampleCursor += tilesPerNode;
+          const faces = await decodeCubicNode(nodeSamples, imgTrack);
+          nodes.push({
+            index: ni,
+            name: nodeNames[ni] || `Node ${ni + 1}`,
+            kind: 'cubic',
+            codec: imgTrack.codec,
+            qtvrVersion: pdat ? `${pdat.majorVersion}.${pdat.minorVersion}` : '2.1',
+            faces,
+            faceSize: faces[0].width,
+            tileW: imgTrack.width,
+            tileH: imgTrack.height,
+            tileCount: nodeSamples.length,
+            minPan: pdat ? pdat.minPan : 0,
+            maxPan: pdat ? pdat.maxPan : 360,
+            minTilt: pdat ? pdat.minTilt : -90,
+            maxTilt: pdat ? pdat.maxTilt : 90,
+            minFOV: pdat && pdat.minFOV > 0 ? pdat.minFOV : 10,
+            maxFOV: pdat && pdat.maxFOV > 0 ? pdat.maxFOV : 110,
+            defaultPan: pdat ? pdat.defaultPan : 0,
+            defaultTilt: pdat ? pdat.defaultTilt : 0,
+            defaultFOV: pdat && pdat.defaultFOV > 0 ? pdat.defaultFOV : 65
+          });
+        } else {
+          // Cylindrical panorama
+          const fx = (pdat && pdat.framesX > 0) ? pdat.framesX : 1;
+          const fy = (pdat && pdat.framesY > 0) ? pdat.framesY : imgTrack.samples.length;
+          const tilesPerNode = panoTrack.samples.length === 1 ? imgTrack.samples.length : (fx * fy);
+          const nodeSamples = imgTrack.samples.slice(sampleCursor, sampleCursor + tilesPerNode);
+          sampleCursor += tilesPerNode;
+          const isHorizontal = pdat ? ((pdat.flags & 1) !== 0 || pdat.panoType === 'hcyl') : false;
+
+          const stitched = await decodeCylindricalNode(nodeSamples, imgTrack, fx, fy, isHorizontal);
+
+          // Compute exact cylindrical tilt bounds if missing
+          let minPan = pdat ? pdat.minPan : 0;
+          let maxPan = pdat ? pdat.maxPan : 360;
+          let panSpan = Math.abs(maxPan - minPan);
+          if (panSpan < 1) { minPan = 0; maxPan = 360; panSpan = 360; }
+          const radiusPx = stitched.width / (panSpan * Math.PI / 180);
+          const calcHalfTilt = Math.atan((stitched.height / 2) / radiusPx) * 180 / Math.PI;
+          const minTilt = (pdat && pdat.minTilt < pdat.maxTilt) ? pdat.minTilt : -calcHalfTilt;
+          const maxTilt = (pdat && pdat.minTilt < pdat.maxTilt) ? pdat.maxTilt : calcHalfTilt;
+          const maxPossibleFOV = Math.max(15, maxTilt - minTilt);
+          const minFOV = (pdat && pdat.minFOV > 1) ? pdat.minFOV : 10;
+          const maxFOV = (pdat && pdat.maxFOV > minFOV) ? Math.min(pdat.maxFOV, maxPossibleFOV) : maxPossibleFOV;
+          const defaultFOV = (pdat && pdat.defaultFOV >= minFOV && pdat.defaultFOV <= maxFOV)
+            ? pdat.defaultFOV
+            : Math.min(maxFOV, Math.max(minFOV, maxPossibleFOV * 0.75));
+
+          nodes.push({
+            index: ni,
+            name: nodeNames[ni] || `Node ${ni + 1}`,
+            kind: 'cylindrical',
+            codec: imgTrack.codec,
+            qtvrVersion: pdat ? `${pdat.majorVersion}.${pdat.minorVersion}` : '2.0',
+            width: stitched.width,
+            height: stitched.height,
+            rgba: stitched.rgba,
+            tileW: imgTrack.width,
+            tileH: imgTrack.height,
+            framesX: fx,
+            framesY: fy,
+            tileCount: nodeSamples.length,
+            orientation: isHorizontal ? 'Horizontal' : 'Vertical (rotated 90°)',
+            minPan, maxPan, minTilt, maxTilt, minFOV, maxFOV,
+            defaultPan: pdat ? pdat.defaultPan : 0,
+            defaultTilt: pdat ? pdat.defaultTilt : 0,
+            defaultFOV
+          });
+        }
+      }
+
+      return { fileName, udtaMeta, nodes };
+    }
+
+    // Fallback: QTVR 1.0 (STpn) or raw cylindrical video track
+    const imgTrack = videTracks.slice().sort((a, b) => (b.width * b.height * b.samples.length) - (a.width * a.height * a.samples.length))[0];
+    let minPan = 0, maxPan = 360, minTilt = null, maxTilt = null;
+    if (stpnTrack && stpnTrack.stsdRaw && stpnTrack.stsdRaw.length >= 60) {
+      const sv = new DataView(stpnTrack.stsdRaw.buffer, stpnTrack.stsdRaw.byteOffset, stpnTrack.stsdRaw.byteLength);
+      const hpStart = sv.getInt32(36, false) / 65536;
+      const hpEnd = sv.getInt32(40, false) / 65536;
+      const vpTop = sv.getInt32(44, false) / 65536;
+      const vpBot = sv.getInt32(48, false) / 65536;
+      if (Math.abs(hpEnd - hpStart) > 5 && Math.abs(hpEnd - hpStart) <= 360.5) {
+        minPan = hpStart; maxPan = hpEnd;
+      }
+      if (vpTop > vpBot && vpTop <= 90 && vpBot >= -90) {
+        maxTilt = vpTop; minTilt = vpBot;
+      }
+    }
+
+    // Heuristic: classic QTVR 1.0 cylindrical movies have 24 or 48 tall-strip tiles rotated 90 deg (width > height)
+    const isRotatedVertical = (imgTrack.samples.length >= 6 && imgTrack.width > imgTrack.height * 2);
+    const stitched = await decodeCylindricalNode(
+      imgTrack.samples, imgTrack, 1, imgTrack.samples.length, !isRotatedVertical
+    );
+    const panSpan = Math.abs(maxPan - minPan) || 360;
+    const radiusPx = stitched.width / (panSpan * Math.PI / 180);
+    const calcHalfTilt = Math.atan((stitched.height / 2) / radiusPx) * 180 / Math.PI;
+    if (minTilt === null || maxTilt === null) {
+      minTilt = -calcHalfTilt;
+      maxTilt = calcHalfTilt;
+    }
+    const maxPossibleFOV = Math.max(15, maxTilt - minTilt);
+    return {
+      fileName,
+      udtaMeta,
+      nodes: [{
+        index: 0,
+        name: 'Panorama',
+        kind: 'cylindrical',
+        codec: imgTrack.codec,
+        qtvrVersion: stpnTrack ? '1.0' : 'Legacy',
+        width: stitched.width,
+        height: stitched.height,
+        rgba: stitched.rgba,
+        tileW: imgTrack.width,
+        tileH: imgTrack.height,
+        framesX: 1,
+        framesY: imgTrack.samples.length,
+        tileCount: imgTrack.samples.length,
+        orientation: isRotatedVertical ? 'Vertical (rotated 90°)' : 'Horizontal',
+        minPan, maxPan, minTilt, maxTilt,
+        minFOV: 10,
+        maxFOV: maxPossibleFOV,
+        defaultPan: 0,
+        defaultTilt: 0,
+        defaultFOV: Math.min(maxPossibleFOV, maxPossibleFOV * 0.75)
+      }]
+    };
+  }
+
+  async function decodeCylindricalNode(samples, imgTrack, framesX, framesY, isHorizontal) {
+    const w = imgTrack.width;
+    const h = imgTrack.height;
+    const codec = imgTrack.codec;
+    const depth = imgTrack.depth;
+    const cinepak = codec === 'cvid' ? new CinepakDecoder(w, h) : null;
+    let prevRgba = null;
+
+    const decodedTiles = [];
+    for (let i = 0; i < samples.length; i++) {
+      const tileRgba = await decodeVideoSampleToRGBA(samples[i], codec, w, h, depth, cinepak, prevRgba);
+      prevRgba = tileRgba;
+      decodedTiles.push(tileRgba);
+    }
+
+    if (!isHorizontal) {
+      // Standard QTVR cylindrical vertical storage:
+      // Tiles are laid out in grid (framesX columns x framesY rows) in stored (rotated 90° CCW) space.
+      // Rotating 90° CW restores upright panorama:
+      // storedW = framesX * w, storedH = framesY * h
+      // uprightW = storedH, uprightH = storedW
+      // (sx, sy) -> (dx = storedH - 1 - sy, dy = sx)
+      const cols = Math.max(1, framesX);
+      const rows = Math.max(1, Math.ceil(decodedTiles.length / cols));
+      const storedW = cols * w;
+      const storedH = rows * h;
+      const outW = storedH;
+      const outH = storedW;
+      const out = new Uint8ClampedArray(outW * outH * 4);
+
+      for (let ti = 0; ti < decodedTiles.length; ti++) {
+        const tile = decodedTiles[ti];
+        const col = Math.floor(ti / rows);
+        const row = ti % rows;
+        const baseX = col * w;
+        const baseY = row * h;
+
+        for (let ty = 0; ty < h; ty++) {
+          const sy = baseY + ty;
+          const dx = storedH - 1 - sy;
+          const srcRow = ty * w * 4;
+          for (let tx = 0; tx < w; tx++) {
+            const dy = baseX + tx;
+            const sOff = srcRow + tx * 4;
+            const dOff = (dy * outW + dx) * 4;
+            out[dOff]     = tile[sOff];
+            out[dOff + 1] = tile[sOff + 1];
+            out[dOff + 2] = tile[sOff + 2];
+            out[dOff + 3] = 255;
+          }
+        }
+      }
+      return { width: outW, height: outH, rgba: out };
+    } else {
+      // Horizontal cylindrical storage: upright grid framesX (cols) x framesY (rows)
+      const cols = Math.max(1, framesX);
+      const rows = Math.max(1, Math.ceil(decodedTiles.length / cols));
+      const outW = cols * w;
+      const outH = rows * h;
+      const out = new Uint8ClampedArray(outW * outH * 4);
+
+      for (let ti = 0; ti < decodedTiles.length; ti++) {
+        const tile = decodedTiles[ti];
+        const col = ti % cols;
+        const row = Math.floor(ti / cols);
+        const baseX = col * w;
+        const baseY = row * h;
+        for (let ty = 0; ty < h; ty++) {
+          const srcOff = ty * w * 4;
+          const dstOff = ((baseY + ty) * outW + baseX) * 4;
+          out.set(tile.subarray(srcOff, srcOff + w * 4), dstOff);
+        }
+      }
+      return { width: outW, height: outH, rgba: out };
+    }
+  }
+
+  async function decodeCubicNode(samples, imgTrack) {
+    const w = imgTrack.width;
+    const h = imgTrack.height;
+    const codec = imgTrack.codec;
+    const depth = imgTrack.depth;
+    const cinepak = codec === 'cvid' ? new CinepakDecoder(w, h) : null;
+    let prevRgba = null;
+
+    const tilesPerFace = Math.max(1, Math.floor(samples.length / 6));
+    const sub = Math.round(Math.sqrt(tilesPerFace));
+    const faceW = w * sub;
+    const faceH = h * sub;
+
+    const faces = [];
+    for (let f = 0; f < 6; f++) {
+      const faceRgba = new Uint8ClampedArray(faceW * faceH * 4);
+      for (let ty = 0; ty < sub; ty++) {
+        for (let tx = 0; tx < sub; tx++) {
+          const idx = f * tilesPerFace + ty * sub + tx;
+          if (idx >= samples.length) continue;
+          const tile = await decodeVideoSampleToRGBA(samples[idx], codec, w, h, depth, cinepak, prevRgba);
+          prevRgba = tile;
+          for (let y = 0; y < h; y++) {
+            const sOff = y * w * 4;
+            const dOff = ((ty * h + y) * faceW + tx * w) * 4;
+            faceRgba.set(tile.subarray(sOff, sOff + w * 4), dOff);
+          }
+        }
+      }
+      faces.push({ width: faceW, height: faceH, rgba: faceRgba });
+    }
+    return faces;
+  }
+
+  async function buildObjectMovie(fileName, objeTrack, videTracks, udtaMeta) {
+    const imgTrack = videTracks[0];
+    let cols = imgTrack.samples.length, rows = 1;
+    if (objeTrack && objeTrack.samples.length > 0) {
+      const qt = parseQTAtomContainer(objeTrack.samples[0]);
+      const obji = findQTAtom(qt, 'obji');
+      if (obji && obji.body.length >= 24) {
+        const v = new DataView(obji.body.buffer, obji.body.byteOffset, obji.body.byteLength);
+        const c = v.getUint16(12, false);
+        const r = v.getUint16(14, false);
+        if (c > 0 && r > 0 && c * r <= imgTrack.samples.length) { cols = c; rows = r; }
+      }
+    }
+    const cinepak = imgTrack.codec === 'cvid' ? new CinepakDecoder(imgTrack.width, imgTrack.height) : null;
+    let prev = null;
+    const frames = [];
+    for (let i = 0; i < imgTrack.samples.length; i++) {
+      const rgba = await decodeVideoSampleToRGBA(imgTrack.samples[i], imgTrack.codec, imgTrack.width, imgTrack.height, imgTrack.depth, cinepak, prev);
+      prev = rgba;
+      const c = document.createElement('canvas');
+      c.width = imgTrack.width; c.height = imgTrack.height;
+      c.getContext('2d').putImageData(new ImageData(rgba, imgTrack.width, imgTrack.height), 0, 0);
+      frames.push(c);
+    }
+    return {
+      fileName,
+      udtaMeta,
+      nodes: [{
+        index: 0,
+        name: 'Object',
+        kind: 'object',
+        codec: imgTrack.codec,
+        qtvrVersion: '2.0 Object',
+        width: imgTrack.width,
+        height: imgTrack.height,
+        cols, rows, frames,
+        tileCount: frames.length
+      }]
+    };
+  }
+
+  // =========================================================================
+  // 4. WEBGL PANORAMA RENDERER (CYLINDRICAL & CUBIC TRUE PERSPECTIVE)
+  // =========================================================================
+  const VERT_SRC = `#version 300 es
+    in vec2 aPos;
+    out vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const FRAG_CYL_SRC = `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    out vec4 outColor;
+
+    uniform sampler2D uTex;
+    uniform float uYaw;
+    uniform float uPitch;
+    uniform float uTanHalfFovY;
+    uniform float uAspect;
+    uniform float uSpanPanRad;
+    uniform float uTanMinTilt;
+    uniform float uTanMaxTilt;
+    uniform int uFull360;
+
+    void main() {
+      vec2 ndc = vUv * 2.0 - 1.0;
+      vec3 ray = vec3(ndc.x * uTanHalfFovY * uAspect, ndc.y * uTanHalfFovY, -1.0);
+
+      float cp = cos(uPitch);
+      float sp = sin(uPitch);
+      vec3 r1 = vec3(
+        ray.x,
+        ray.y * cp - ray.z * sp,
+        ray.y * sp + ray.z * cp
+      );
+
+      float cy = cos(uYaw);
+      float sy = sin(uYaw);
+      vec3 dir = vec3(
+        r1.x * cy - r1.z * sy,
+        r1.y,
+        r1.x * sy + r1.z * cy
+      );
+
+      float theta = atan(dir.x, -dir.z);
+      float u = 0.5 + theta / uSpanPanRad;
+
+      float horiz = max(length(dir.xz), 1e-6);
+      float cylY = dir.y / horiz;
+      float v = (uTanMaxTilt - cylY) / max(uTanMaxTilt - uTanMinTilt, 1e-6);
+
+      if (v < 0.0 || v > 1.0) {
+        outColor = vec4(0.035, 0.039, 0.055, 1.0);
+        return;
+      }
+      if (uFull360 == 1) {
+        u = fract(u);
+      } else if (u < 0.0 || u > 1.0) {
+        outColor = vec4(0.035, 0.039, 0.055, 1.0);
+        return;
+      }
+
+      outColor = texture(uTex, vec2(u, v));
+    }
+  `;
+
+  const FRAG_CUBE_SRC = `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    out vec4 outColor;
+
+    uniform samplerCube uCube;
+    uniform float uYaw;
+    uniform float uPitch;
+    uniform float uTanHalfFovY;
+    uniform float uAspect;
+
+    void main() {
+      vec2 ndc = vUv * 2.0 - 1.0;
+      vec3 ray = vec3(ndc.x * uTanHalfFovY * uAspect, ndc.y * uTanHalfFovY, -1.0);
+
+      float cp = cos(uPitch);
+      float sp = sin(uPitch);
+      vec3 r1 = vec3(
+        ray.x,
+        ray.y * cp - ray.z * sp,
+        ray.y * sp + ray.z * cp
+      );
+
+      float cy = cos(uYaw);
+      float sy = sin(uYaw);
+      vec3 dir = vec3(
+        r1.x * cy - r1.z * sy,
+        r1.y,
+        r1.x * sy + r1.z * cy
+      );
+
+      outColor = texture(uCube, normalize(dir));
+    }
+  `;
+
+  const VERT_SRC_1 = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const FRAG_CYL_SRC_1 = `
+    precision highp float;
+    varying vec2 vUv;
+
+    uniform sampler2D uTex;
+    uniform float uYaw;
+    uniform float uPitch;
+    uniform float uTanHalfFovY;
+    uniform float uAspect;
+    uniform float uSpanPanRad;
+    uniform float uTanMinTilt;
+    uniform float uTanMaxTilt;
+    uniform int uFull360;
+
+    void main() {
+      vec2 ndc = vUv * 2.0 - 1.0;
+      vec3 ray = vec3(ndc.x * uTanHalfFovY * uAspect, ndc.y * uTanHalfFovY, -1.0);
+
+      float cp = cos(uPitch);
+      float sp = sin(uPitch);
+      vec3 r1 = vec3(
+        ray.x,
+        ray.y * cp - ray.z * sp,
+        ray.y * sp + ray.z * cp
+      );
+
+      float cy = cos(uYaw);
+      float sy = sin(uYaw);
+      vec3 dir = vec3(
+        r1.x * cy - r1.z * sy,
+        r1.y,
+        r1.x * sy + r1.z * cy
+      );
+
+      float theta = atan(dir.x, -dir.z);
+      float u = 0.5 + theta / uSpanPanRad;
+
+      float horiz = max(length(dir.xz), 1e-6);
+      float cylY = dir.y / horiz;
+      float v = (uTanMaxTilt - cylY) / max(uTanMaxTilt - uTanMinTilt, 1e-6);
+
+      if (v < 0.0 || v > 1.0) {
+        gl_FragColor = vec4(0.035, 0.039, 0.055, 1.0);
+        return;
+      }
+      if (uFull360 == 1) {
+        u = fract(u);
+      } else if (u < 0.0 || u > 1.0) {
+        gl_FragColor = vec4(0.035, 0.039, 0.055, 1.0);
+        return;
+      }
+
+      gl_FragColor = texture2D(uTex, vec2(u, v));
+    }
+  `;
+
+  const FRAG_CUBE_SRC_1 = `
+    precision highp float;
+    varying vec2 vUv;
+
+    uniform samplerCube uCube;
+    uniform float uYaw;
+    uniform float uPitch;
+    uniform float uTanHalfFovY;
+    uniform float uAspect;
+
+    void main() {
+      vec2 ndc = vUv * 2.0 - 1.0;
+      vec3 ray = vec3(ndc.x * uTanHalfFovY * uAspect, ndc.y * uTanHalfFovY, -1.0);
+
+      float cp = cos(uPitch);
+      float sp = sin(uPitch);
+      vec3 r1 = vec3(
+        ray.x,
+        ray.y * cp - ray.z * sp,
+        ray.y * sp + ray.z * cp
+      );
+
+      float cy = cos(uYaw);
+      float sy = sin(uYaw);
+      vec3 dir = vec3(
+        r1.x * cy - r1.z * sy,
+        r1.y,
+        r1.x * sy + r1.z * cy
+      );
+
+      gl_FragColor = textureCube(uCube, normalize(dir));
+    }
+  `;
+
+  class PanoRenderer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      let gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+      this.isWebGL2 = !!gl;
+      if (!gl) {
+        gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: false })
+          || canvas.getContext('experimental-webgl', { preserveDrawingBuffer: true, antialias: false });
+      }
+      if (!gl) throw new Error('WebGL is required to render 3D panoramas.');
+      this.gl = gl;
+      this.maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+
+      this.progCyl = this._buildProgram(
+        this.isWebGL2 ? VERT_SRC : VERT_SRC_1,
+        this.isWebGL2 ? FRAG_CYL_SRC : FRAG_CYL_SRC_1
+      );
+      this.progCube = this._buildProgram(
+        this.isWebGL2 ? VERT_SRC : VERT_SRC_1,
+        this.isWebGL2 ? FRAG_CUBE_SRC : FRAG_CUBE_SRC_1
+      );
+
+      this.buf = gl.createBuffer();
+      if (this.isWebGL2) {
+        this.vao = gl.createVertexArray();
+        gl.bindVertexArray(this.vao);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      this.tex2D = null;
+      this.texCube = null;
+      this.mode = null;
+    }
+
+    _compile(type, src) {
+      const gl = this.gl;
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(sh));
+      }
+      return sh;
+    }
+
+    _buildProgram(vs, fs) {
+      const gl = this.gl;
+      const p = gl.createProgram();
+      gl.attachShader(p, this._compile(gl.VERTEX_SHADER, vs));
+      gl.attachShader(p, this._compile(gl.FRAGMENT_SHADER, fs));
+      gl.bindAttribLocation(p, 0, 'aPos');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(p));
+      }
+      return p;
+    }
+
+    uploadCylindrical(width, height, rgba, isFull360) {
+      const gl = this.gl;
+      if (this.tex2D) gl.deleteTexture(this.tex2D);
+      this.tex2D = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.tex2D);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+      // Respect GPU MAX_TEXTURE_SIZE defensively
+      if (width > this.maxTexSize || height > this.maxTexSize) {
+        const scale = Math.min(this.maxTexSize / width, this.maxTexSize / height);
+        const nw = Math.max(1, Math.floor(width * scale));
+        const nh = Math.max(1, Math.floor(height * scale));
+        const srcC = document.createElement('canvas');
+        srcC.width = width; srcC.height = height;
+        srcC.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
+        const dstC = document.createElement('canvas');
+        dstC.width = nw; dstC.height = nh;
+        dstC.getContext('2d').drawImage(srcC, 0, 0, nw, nh);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, dstC);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      }
+
+      if (this.isWebGL2) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, isFull360 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      } else {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      }
+      this.mode = 'cylindrical';
+    }
+
+    uploadCubic(faces) {
+      const gl = this.gl;
+      if (this.texCube) gl.deleteTexture(this.texCube);
+      this.texCube = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texCube);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+      // QTVR cubic order: 0=Front(-Z), 1=Right(+X), 2=Back(+Z), 3=Left(-X), 4=Top(+Y), 5=Bottom(-Y)
+      const targets = [
+        gl.TEXTURE_CUBE_MAP_NEGATIVE_Z,
+        gl.TEXTURE_CUBE_MAP_POSITIVE_X,
+        gl.TEXTURE_CUBE_MAP_POSITIVE_Z,
+        gl.TEXTURE_CUBE_MAP_NEGATIVE_X,
+        gl.TEXTURE_CUBE_MAP_POSITIVE_Y,
+        gl.TEXTURE_CUBE_MAP_NEGATIVE_Y
+      ];
+      for (let i = 0; i < 6; i++) {
+        const f = faces[i];
+        gl.texImage2D(targets[i], 0, gl.RGBA, f.width, f.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, f.rgba);
+      }
+      if (this.isWebGL2) {
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+      } else {
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      }
+      this.mode = 'cubic';
+    }
+
+    render(cam, node) {
+      const gl = this.gl;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+      const ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+      if (this.canvas.width !== cw || this.canvas.height !== ch) {
+        this.canvas.width = cw;
+        this.canvas.height = ch;
+      }
+      gl.viewport(0, 0, cw, ch);
+      if (this.isWebGL2) {
+        gl.bindVertexArray(this.vao);
+      } else {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      }
+
+      const tanHalfFovY = Math.tan((cam.fov * Math.PI / 180) * 0.5);
+      const aspect = cw / ch;
+
+      if (this.mode === 'cylindrical' && this.tex2D) {
+        const p = this.progCyl;
+        gl.useProgram(p);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.tex2D);
+        gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0);
+        gl.uniform1f(gl.getUniformLocation(p, 'uYaw'), cam.yaw * Math.PI / 180);
+        gl.uniform1f(gl.getUniformLocation(p, 'uPitch'), cam.pitch * Math.PI / 180);
+        gl.uniform1f(gl.getUniformLocation(p, 'uTanHalfFovY'), tanHalfFovY);
+        gl.uniform1f(gl.getUniformLocation(p, 'uAspect'), aspect);
+        const span = Math.abs(node.maxPan - node.minPan) || 360;
+        gl.uniform1f(gl.getUniformLocation(p, 'uSpanPanRad'), span * Math.PI / 180);
+        gl.uniform1f(gl.getUniformLocation(p, 'uTanMinTilt'), Math.tan(node.minTilt * Math.PI / 180));
+        gl.uniform1f(gl.getUniformLocation(p, 'uTanMaxTilt'), Math.tan(node.maxTilt * Math.PI / 180));
+        gl.uniform1i(gl.getUniformLocation(p, 'uFull360'), span >= 359.5 ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else if (this.mode === 'cubic' && this.texCube) {
+        const p = this.progCube;
+        gl.useProgram(p);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texCube);
+        gl.uniform1i(gl.getUniformLocation(p, 'uCube'), 0);
+        gl.uniform1f(gl.getUniformLocation(p, 'uYaw'), cam.yaw * Math.PI / 180);
+        gl.uniform1f(gl.getUniformLocation(p, 'uPitch'), cam.pitch * Math.PI / 180);
+        gl.uniform1f(gl.getUniformLocation(p, 'uTanHalfFovY'), tanHalfFovY);
+        gl.uniform1f(gl.getUniformLocation(p, 'uAspect'), aspect);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5. APPLICATION STATE & INTERACTION
+  // =========================================================================
+  const glCanvas = document.getElementById('glCanvas');
+  const flatCanvas = document.getElementById('flatCanvas');
+  const flatCtx = flatCanvas.getContext('2d');
+  const welcomeEl = document.getElementById('welcome');
+  const dropCard = document.getElementById('dropCard');
+  const dragVeil = document.getElementById('dragVeil');
+  const topBar = document.getElementById('topBar');
+  const bottomBar = document.getElementById('bottomBar');
+  const sidebar = document.getElementById('sidebar');
+  const fileListEl = document.getElementById('fileList');
+  const fileCountEl = document.getElementById('fileCount');
+  const fileTitleEl = document.getElementById('fileTitle');
+  const fileSubEl = document.getElementById('fileSub');
+  const inspectorEl = document.getElementById('inspector');
+  const metaInfoEl = document.getElementById('metaInfo');
+  const udtaSectionEl = document.getElementById('udtaSection');
+  const udtaInfoEl = document.getElementById('udtaInfo');
+  const nodeBar = document.getElementById('nodeBar');
+  const nodeSelect = document.getElementById('nodeSelect');
+  const hudAngles = document.getElementById('hudAngles');
+  const compassNeedle = document.getElementById('compassNeedle');
+  const toastEl = document.getElementById('toast');
+  const loaderEl = document.getElementById('loader');
+  const loaderText = document.getElementById('loaderText');
+  const fileInput = document.getElementById('fileInput');
+  const folderInput = document.getElementById('folderInput');
+
+  let renderer = null;
+  try {
+    renderer = new PanoRenderer(glCanvas);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+
+  const state = {
+    files: [],          // parsed QTVR entries
+    currentFileIdx: -1,
+    currentNodeIdx: 0,
+    viewMode: '3d',     // '3d' | 'flat'
+    dragMode: 'grab',   // 'grab' | 'push'
+    autoSpin: false,
+    cam: { yaw: 0, pitch: 0, fov: 65, velYaw: 0, velPitch: 0, targetFov: 65 },
+    flat: { panX: 0, panY: 0, zoom: 1, canvas: null },
+    obj: { col: 0, row: 0 },
+    keys: new Set(),
+    dragging: false,
+    lastX: 0,
+    lastY: 0
+  };
+
+  let toastTimer = null;
+  function showToast(msg, isError = false) {
+    toastEl.textContent = msg;
+    toastEl.className = 'visible' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.className = isError ? 'error' : ''; }, 3400);
+  }
+
+  function setLoading(show, text = 'Decoding QuickTime VR…') {
+    loaderText.textContent = text;
+    loaderEl.classList.toggle('visible', show);
+  }
+
+  function currentFile() {
+    return state.files[state.currentFileIdx] || null;
+  }
+
+  function currentNode() {
+    const f = currentFile();
+    return f ? f.nodes[state.currentNodeIdx] || f.nodes[0] : null;
+  }
+
+  function makeThumbnail(node) {
+    const c = document.createElement('canvas');
+    c.width = 240;
+    c.height = 68;
+    const ctx = c.getContext('2d');
+    if (node.kind === 'cylindrical') {
+      const tmp = document.createElement('canvas');
+      tmp.width = node.width; tmp.height = node.height;
+      tmp.getContext('2d').putImageData(new ImageData(node.rgba, node.width, node.height), 0, 0);
+      ctx.drawImage(tmp, 0, 0, c.width, c.height);
+    } else if (node.kind === 'cubic') {
+      const f = node.faces[0];
+      const tmp = document.createElement('canvas');
+      tmp.width = f.width; tmp.height = f.height;
+      tmp.getContext('2d').putImageData(new ImageData(f.rgba, f.width, f.height), 0, 0);
+      ctx.drawImage(tmp, 0, 0, c.width, c.height);
+    } else if (node.kind === 'object' && node.frames[0]) {
+      ctx.drawImage(node.frames[0], 0, 0, c.width, c.height);
+    }
+    return c.toDataURL('image/jpeg', 0.78);
+  }
+
+  function renderSidebar() {
+    fileCountEl.textContent = state.files.length;
+    fileListEl.innerHTML = '';
+    state.files.forEach((f, idx) => {
+      const n0 = f.nodes[0];
+      const item = document.createElement('div');
+      item.className = 'file-item' + (idx === state.currentFileIdx ? ' active' : '');
+      const dims = n0.kind === 'cylindrical'
+        ? `${n0.width}×${n0.height} · ${n0.codec}`
+        : n0.kind === 'cubic'
+        ? `6× ${n0.faceSize}² · ${n0.codec}`
+        : `${n0.width}×${n0.height} (${n0.cols}×${n0.rows})`;
+      const badge = n0.kind === 'cylindrical' ? 'Cyl' : (n0.kind === 'cubic' ? 'Cube' : 'Obj');
+      item.innerHTML = `
+        <img class="file-thumb" src="${f.thumb}" alt="">
+        <div class="file-meta">
+          <span class="file-name" title="${escapeHtml(f.fileName)}">${escapeHtml(f.udtaMeta.Title || f.fileName)}</span>
+          <span class="file-badge">${badge}</span>
+        </div>
+        <div class="file-dims">${escapeHtml(dims)}</div>
+      `;
+      item.addEventListener('click', () => selectFile(idx));
+      fileListEl.appendChild(item);
+    });
+    document.getElementById('btnPrevFile').disabled = state.files.length <= 1;
+    document.getElementById('btnNextFile').disabled = state.files.length <= 1;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  async function loadFiles(fileList) {
+    const movs = Array.from(fileList).filter(f => /\.(mov|qt|qtvr)$/i.test(f.name) || f.type === 'video/quicktime');
+    if (movs.length === 0) {
+      showToast('No .mov QuickTime VR files found in selection.', true);
+      return;
+    }
+    movs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+    setLoading(true, `Decoding ${movs[0].name}…`);
+    let firstAddedIdx = -1;
+    let errors = [];
+
+    for (let i = 0; i < movs.length; i++) {
+      const f = movs[i];
+      setLoading(true, `Decoding ${f.name} (${i + 1}/${movs.length})…`);
+      try {
+        const buf = await f.arrayBuffer();
+        const parsed = await parseQTVRFile(buf, f.name);
+        parsed.fileSize = f.size;
+        parsed.thumb = makeThumbnail(parsed.nodes[0]);
+        const newIdx = state.files.push(parsed) - 1;
+        if (firstAddedIdx === -1) firstAddedIdx = newIdx;
+      } catch (err) {
+        console.error(f.name, err);
+        errors.push(`${f.name}: ${err.message}`);
+      }
+    }
+
+    setLoading(false);
+    if (firstAddedIdx !== -1) {
+      welcomeEl.classList.add('hidden');
+      topBar.classList.remove('hidden');
+      bottomBar.classList.remove('hidden');
+      if (state.files.length > 1) sidebar.classList.remove('collapsed');
+      selectFile(firstAddedIdx);
+      renderSidebar();
+      if (movs.length > 1 && errors.length === 0) {
+        showToast(`Loaded ${movs.length} QuickTime VR files`);
+      }
+    }
+    if (errors.length > 0) {
+      showToast(errors[0], true);
+    }
+  }
+
+  function selectFile(idx) {
+    if (idx < 0 || idx >= state.files.length) return;
+    state.currentFileIdx = idx;
+    state.currentNodeIdx = 0;
+    const f = currentFile();
+
+    // Populate node selector if multi-node
+    if (f.nodes.length > 1) {
+      nodeSelect.innerHTML = '';
+      f.nodes.forEach((n, i) => {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = n.name || `Node ${i + 1}`;
+        nodeSelect.appendChild(opt);
+      });
+      nodeBar.classList.add('visible');
+    } else {
+      nodeBar.classList.remove('visible');
+    }
+
+    activateNode(0);
+    renderSidebar();
+  }
+
+  function activateNode(nodeIdx) {
+    const f = currentFile();
+    if (!f) return;
+    state.currentNodeIdx = nodeIdx;
+    const node = currentNode();
+
+    fileTitleEl.textContent = f.udtaMeta.Title || f.fileName;
+    fileSubEl.textContent = f.udtaMeta.Title
+      ? `${f.fileName} · ${node.kind === 'cylindrical' ? `${node.width}×${node.height}` : node.kind}`
+      : (node.kind === 'cylindrical' ? `${node.width}×${node.height} · ${node.codec.toUpperCase()}` : node.kind);
+
+    if (node.kind === 'cylindrical') {
+      const span = Math.abs(node.maxPan - node.minPan) || 360;
+      if (renderer) renderer.uploadCylindrical(node.width, node.height, node.rgba, span >= 359.5);
+      // Prepare offscreen canvas for flat view & exports
+      const fc = document.createElement('canvas');
+      fc.width = node.width; fc.height = node.height;
+      fc.getContext('2d').putImageData(new ImageData(node.rgba, node.width, node.height), 0, 0);
+      state.flat.canvas = fc;
+      state.flat.panX = 0; state.flat.panY = 0; state.flat.zoom = 1;
+      setViewMode(renderer ? state.viewMode : 'flat');
+    } else if (node.kind === 'cubic') {
+      if (renderer) renderer.uploadCubic(node.faces);
+      state.flat.canvas = null;
+      setViewMode('3d');
+    } else if (node.kind === 'object') {
+      state.obj.col = 0; state.obj.row = Math.floor(node.rows / 2);
+      setViewMode('flat');
+    }
+
+    resetCamera();
+    updateInspector();
+  }
+
+  function resetCamera() {
+    const node = currentNode();
+    if (!node) return;
+    state.cam.yaw = -(node.defaultPan || 0);
+    state.cam.pitch = node.defaultTilt || 0;
+    state.cam.fov = node.defaultFOV || 65;
+    state.cam.targetFov = state.cam.fov;
+    state.cam.velYaw = 0;
+    state.cam.velPitch = 0;
+    clampCamera();
+  }
+
+  function clampCamera() {
+    const node = currentNode();
+    if (!node || node.kind === 'object') return;
+    const minFov = node.minFOV || 10;
+    const maxFov = node.kind === 'cylindrical'
+      ? Math.min(node.maxFOV || 100, Math.max(15, (node.maxTilt - node.minTilt) - 0.1))
+      : (node.maxFOV || 110);
+    state.cam.targetFov = Math.max(minFov, Math.min(maxFov, state.cam.targetFov));
+    state.cam.fov = Math.max(minFov, Math.min(maxFov, state.cam.fov));
+
+    if (node.kind === 'cylindrical') {
+      const halfFov = state.cam.fov * 0.5;
+      const lo = node.minTilt + halfFov;
+      const hi = node.maxTilt - halfFov;
+      if (lo <= hi) {
+        state.cam.pitch = Math.max(lo, Math.min(hi, state.cam.pitch));
+      } else {
+        state.cam.pitch = (node.minTilt + node.maxTilt) * 0.5;
+      }
+      const span = Math.abs(node.maxPan - node.minPan) || 360;
+      if (span >= 359.5) {
+        state.cam.yaw = ((state.cam.yaw + 180) % 360 + 360) % 360 - 180;
+      } else {
+        const aspect = (glCanvas.clientWidth || 1) / (glCanvas.clientHeight || 1);
+        const halfHFov = Math.atan(Math.tan(halfFov * Math.PI / 180) * aspect) * 180 / Math.PI;
+        const maxYaw = Math.max(0, span * 0.5 - halfHFov);
+        state.cam.yaw = Math.max(-maxYaw, Math.min(maxYaw, state.cam.yaw));
+      }
+    } else if (node.kind === 'cubic') {
+      state.cam.pitch = Math.max(-89.5, Math.min(89.5, state.cam.pitch));
+      state.cam.yaw = ((state.cam.yaw + 180) % 360 + 360) % 360 - 180;
+    }
+  }
+
+  function setViewMode(mode) {
+    const node = currentNode();
+    if (node && node.kind === 'object') mode = 'flat';
+    if (node && node.kind === 'cubic') mode = '3d';
+    state.viewMode = mode;
+    state.dragging = false;
+    glCanvas.classList.remove('dragging');
+    flatCanvas.classList.remove('dragging');
+
+    const is3D = mode === '3d';
+    glCanvas.style.display = is3D ? 'block' : 'none';
+    flatCanvas.style.display = is3D ? 'none' : 'block';
+    document.getElementById('btnMode3D').classList.toggle('active', is3D);
+    document.getElementById('btnModeFlat').classList.toggle('active', !is3D);
+    document.getElementById('btnModeFlat').disabled = !node || node.kind === 'cubic';
+    document.getElementById('btnMode3D').disabled = !node || node.kind === 'object';
+
+    if (node) {
+      if (is3D && renderer) {
+        clampCamera();
+        if (renderer) renderer.render(state.cam, node);
+      } else {
+        renderFlatCanvas();
+      }
+    }
+  }
+
+  function updateInspector() {
+    const f = currentFile();
+    const n = currentNode();
+    if (!f || !n) return;
+    const rows = [
+      ['File', f.fileName],
+      ['File Size', `${(f.fileSize / 1024).toFixed(1)} KB`],
+      ['Format', `QTVR ${n.qtvrVersion} (${n.kind})`],
+      ['Video Codec', n.codec === 'cvid' ? 'Cinepak (cvid)' : n.codec === 'jpeg' ? 'Photo-JPEG (jpeg)' : n.codec]
+    ];
+    if (n.kind === 'cylindrical') {
+      rows.push(['Stitched Size', `${n.width} × ${n.height} px`]);
+      rows.push(['Tile Grid', `${n.framesX} × ${n.framesY} (${n.tileW}×${n.tileH} each)`]);
+      rows.push(['Storage', n.orientation]);
+      rows.push(['Pan Range', `${n.minPan.toFixed(1)}° to ${n.maxPan.toFixed(1)}°`]);
+      rows.push(['Tilt Range', `${n.minTilt.toFixed(1)}° to ${n.maxTilt.toFixed(1)}°`]);
+      rows.push(['FOV Range', `${n.minFOV.toFixed(1)}° to ${n.maxFOV.toFixed(1)}°`]);
+    } else if (n.kind === 'cubic') {
+      rows.push(['Cube Face', `${n.faceSize} × ${n.faceSize} px (×6)`]);
+      rows.push(['Tiles', `${n.tileCount} samples`]);
+    } else if (n.kind === 'object') {
+      rows.push(['Frame Size', `${n.width} × ${n.height} px`]);
+      rows.push(['Grid', `${n.cols} cols × ${n.rows} rows`]);
+    }
+    metaInfoEl.innerHTML = rows.map(([k, v]) => `<div class="kv-k">${escapeHtml(k)}</div><div class="kv-v">${escapeHtml(v)}</div>`).join('');
+
+    const uKeys = Object.keys(f.udtaMeta || {});
+    if (uKeys.length > 0) {
+      udtaSectionEl.style.display = 'block';
+      udtaInfoEl.innerHTML = uKeys.map(k => `<div class="kv-k">${escapeHtml(k)}</div><div class="kv-v">${escapeHtml(f.udtaMeta[k])}</div>`).join('');
+    } else {
+      udtaSectionEl.style.display = 'none';
+    }
+
+    document.getElementById('btnExportStrip').disabled = n.kind !== 'cylindrical';
+    document.getElementById('btnExportEqui').disabled = n.kind === 'object';
+  }
+
+  // =========================================================================
+  // 6. FLAT STRIP & OBJECT VIEW RENDERER
+  // =========================================================================
+  function renderFlatCanvas() {
+    const node = currentNode();
+    if (!node) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, Math.floor(flatCanvas.clientWidth * dpr));
+    const ch = Math.max(1, Math.floor(flatCanvas.clientHeight * dpr));
+    if (flatCanvas.width !== cw || flatCanvas.height !== ch) {
+      flatCanvas.width = cw;
+      flatCanvas.height = ch;
+    }
+    flatCtx.fillStyle = '#090a0e';
+    flatCtx.fillRect(0, 0, cw, ch);
+
+    if (node.kind === 'object') {
+      const idx = Math.min(node.frames.length - 1, state.obj.row * node.cols + state.obj.col);
+      const img = node.frames[idx];
+      if (!img) return;
+      const scale = Math.min((cw * 0.88) / img.width, (ch * 0.82) / img.height) * state.flat.zoom;
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      flatCtx.drawImage(img, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+      hudAngles.innerHTML = `Col <strong>${state.obj.col + 1}/${node.cols}</strong> · Row <strong>${state.obj.row + 1}/${node.rows}</strong>`;
+      return;
+    }
+
+    const src = state.flat.canvas;
+    if (!src) return;
+    const fitScale = Math.min((cw * 0.94) / src.width, (ch * 0.80) / src.height);
+    const scale = fitScale * state.flat.zoom;
+    const dw = src.width * scale;
+    const dh = src.height * scale;
+    const x = (cw - dw) * 0.5 + state.flat.panX * dpr;
+    const y = (ch - dh) * 0.5 + state.flat.panY * dpr;
+    flatCtx.imageSmoothingEnabled = true;
+    flatCtx.imageSmoothingQuality = 'high';
+    flatCtx.drawImage(src, x, y, dw, dh);
+    hudAngles.innerHTML = `Flat Strip · <strong>${src.width}×${src.height}</strong> · Zoom <strong>${Math.round(state.flat.zoom * 100)}%</strong>`;
+  }
+
+  // =========================================================================
+  // 7. EXPORTS (STITCHED PNG, 2:1 EQUIRECTANGULAR 360°, SNAPSHOT)
+  // =========================================================================
+  function downloadCanvas(canvas, filename) {
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+
+  function exportBaseName() {
+    const f = currentFile();
+    return (f ? f.fileName.replace(/\.[^.]+$/, '') : 'qtvr');
+  }
+
+  function exportEquirectangular() {
+    const node = currentNode();
+    if (!node || node.kind === 'object') return;
+    setLoading(true, 'Converting to 2:1 Equirectangular 360°…');
+    setTimeout(() => {
+      try {
+        const eqW = node.kind === 'cylindrical'
+          ? Math.min(4096, Math.max(2048, Math.round(node.width / 2) * 2))
+          : Math.min(4096, node.faceSize * 4);
+        const eqH = eqW / 2;
+        const out = new Uint8ClampedArray(eqW * eqH * 4);
+        for (let i = 3; i < out.length; i += 4) out[i] = 255;
+
+        if (node.kind === 'cylindrical') {
+          const src = node.rgba;
+          const sw = node.width, sh = node.height;
+          const spanRad = (Math.abs(node.maxPan - node.minPan) || 360) * Math.PI / 180;
+          const tanMin = Math.tan(node.minTilt * Math.PI / 180);
+          const tanMax = Math.tan(node.maxTilt * Math.PI / 180);
+          const tanRange = tanMax - tanMin;
+
+          for (let y = 0; y < eqH; y++) {
+            const lat = (0.5 - (y + 0.5) / eqH) * Math.PI; // +pi/2 top to -pi/2 bottom
+            const tanLat = Math.tan(lat);
+            if (tanLat < tanMin || tanLat > tanMax) continue;
+            const v = ((tanMax - tanLat) / tanRange) * (sh - 1);
+            const y0 = Math.floor(v);
+            const y1 = Math.min(sh - 1, y0 + 1);
+            const fy = v - y0;
+
+            for (let x = 0; x < eqW; x++) {
+              const lon = ((x + 0.5) / eqW - 0.5) * 2 * Math.PI;
+              let uNorm = 0.5 + lon / spanRad;
+              if (spanRad >= 6.27) uNorm = ((uNorm % 1) + 1) % 1;
+              else if (uNorm < 0 || uNorm > 1) continue;
+              const u = uNorm * sw;
+              const x0 = Math.floor(u) % sw;
+              const x1 = (x0 + 1) % sw;
+              const fx = u - Math.floor(u);
+
+              const p00 = (y0 * sw + x0) * 4;
+              const p10 = (y0 * sw + x1) * 4;
+              const p01 = (y1 * sw + x0) * 4;
+              const p11 = (y1 * sw + x1) * 4;
+              const w00 = (1 - fx) * (1 - fy);
+              const w10 = fx * (1 - fy);
+              const w01 = (1 - fx) * fy;
+              const w11 = fx * fy;
+              const d = (y * eqW + x) * 4;
+              out[d]     = src[p00]*w00 + src[p10]*w10 + src[p01]*w01 + src[p11]*w11;
+              out[d + 1] = src[p00+1]*w00 + src[p10+1]*w10 + src[p01+1]*w01 + src[p11+1]*w11;
+              out[d + 2] = src[p00+2]*w00 + src[p10+2]*w10 + src[p01+2]*w01 + src[p11+2]*w11;
+              out[d + 3] = 255;
+            }
+          }
+        } else if (node.kind === 'cubic') {
+          const fs = node.faceSize;
+          for (let y = 0; y < eqH; y++) {
+            const lat = (0.5 - (y + 0.5) / eqH) * Math.PI;
+            const cosLat = Math.cos(lat), sinLat = Math.sin(lat);
+            for (let x = 0; x < eqW; x++) {
+              const lon = ((x + 0.5) / eqW - 0.5) * 2 * Math.PI;
+              const dx = cosLat * Math.sin(lon);
+              const dy = sinLat;
+              const dz = -cosLat * Math.cos(lon);
+              const ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+              let fi = 0, u = 0, v = 0;
+              if (az >= ax && az >= ay) {
+                if (dz < 0) { fi = 0; u = dx / az; v = -dy / az; }
+                else        { fi = 2; u = -dx / az; v = -dy / az; }
+              } else if (ax >= ay) {
+                if (dx > 0) { fi = 1; u = dz / ax; v = -dy / ax; }
+                else        { fi = 3; u = -dz / ax; v = -dy / ax; }
+              } else {
+                if (dy > 0) { fi = 4; u = dx / ay; v = dz / ay; }
+                else        { fi = 5; u = dx / ay; v = -dz / ay; }
+              }
+              const f = node.faces[fi];
+              const px = Math.max(0, Math.min(fs - 1, Math.floor((u * 0.5 + 0.5) * fs)));
+              const py = Math.max(0, Math.min(fs - 1, Math.floor((v * 0.5 + 0.5) * fs)));
+              const s = (py * fs + px) * 4;
+              const d = (y * eqW + x) * 4;
+              out[d] = f.rgba[s]; out[d + 1] = f.rgba[s + 1]; out[d + 2] = f.rgba[s + 2]; out[d + 3] = 255;
+            }
+          }
+        }
+
+        const c = document.createElement('canvas');
+        c.width = eqW; c.height = eqH;
+        c.getContext('2d').putImageData(new ImageData(out, eqW, eqH), 0, 0);
+        downloadCanvas(c, `${exportBaseName()}_equirectangular.png`);
+        showToast(`Exported ${eqW}×${eqH} 360° equirectangular PNG`);
+      } finally {
+        setLoading(false);
+      }
+    }, 30);
+  }
+
+  // =========================================================================
+  // 8. ANIMATION LOOP & INPUT HANDLING
+  // =========================================================================
+  let lastTs = performance.now();
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+
+    const node = currentNode();
+    if (node) {
+      if (state.viewMode === '3d' && node.kind !== 'object') {
+        // Keyboard navigation
+        const panSpeed = state.cam.fov * 0.9;
+        if (state.keys.has('ArrowLeft') || state.keys.has('KeyA')) state.cam.velYaw = -panSpeed;
+        if (state.keys.has('ArrowRight') || state.keys.has('KeyD')) state.cam.velYaw = panSpeed;
+        if (state.keys.has('ArrowUp') || state.keys.has('KeyW')) state.cam.velPitch = panSpeed * 0.7;
+        if (state.keys.has('ArrowDown') || state.keys.has('KeyS')) state.cam.velPitch = -panSpeed * 0.7;
+        if (state.keys.has('Equal') || state.keys.has('NumpadAdd') || state.keys.has('ShiftLeft') || state.keys.has('ShiftRight')) {
+          state.cam.targetFov *= Math.pow(0.55, dt);
+        }
+        if (state.keys.has('Minus') || state.keys.has('NumpadSubtract') || state.keys.has('ControlLeft') || state.keys.has('ControlRight')) {
+          state.cam.targetFov *= Math.pow(1.8, dt);
+        }
+
+        if (state.autoSpin && !state.dragging) {
+          state.cam.yaw += 9.5 * dt;
+        }
+
+        // Smooth inertia & FOV easing
+        state.cam.yaw += state.cam.velYaw * dt;
+        state.cam.pitch += state.cam.velPitch * dt;
+        const damping = Math.exp(-8.5 * dt);
+        if (!state.dragging) {
+          state.cam.velYaw *= damping;
+          state.cam.velPitch *= damping;
+          if (Math.abs(state.cam.velYaw) < 0.05) state.cam.velYaw = 0;
+          if (Math.abs(state.cam.velPitch) < 0.05) state.cam.velPitch = 0;
+        }
+        state.cam.fov += (state.cam.targetFov - state.cam.fov) * (1 - Math.exp(-14 * dt));
+        clampCamera();
+
+        if (renderer) renderer.render(state.cam, node);
+
+        const panDisplay = ((Math.round(state.cam.yaw) % 360) + 360) % 360;
+        hudAngles.innerHTML = `Pan <strong>${panDisplay}°</strong> · Tilt <strong>${state.cam.pitch.toFixed(1)}°</strong> · FOV <strong>${state.cam.fov.toFixed(0)}°</strong>`;
+        compassNeedle.style.transform = `rotate(${state.cam.yaw}deg)`;
+      } else {
+        renderFlatCanvas();
+      }
+    }
+
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // Pointer drag on 3D canvas
+  let activePointers = new Map();
+  let pinchStartDist = 0, pinchStartFov = 65;
+
+  glCanvas.addEventListener('pointerdown', e => {
+    glCanvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 1) {
+      state.dragging = true;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      state.cam.velYaw = 0;
+      state.cam.velPitch = 0;
+      glCanvas.classList.add('dragging');
+    } else if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchStartFov = state.cam.targetFov;
+    }
+  });
+
+  glCanvas.addEventListener('pointermove', e => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchStartDist > 10) {
+        state.cam.targetFov = pinchStartFov * (pinchStartDist / dist);
+        clampCamera();
+      }
+      return;
+    }
+
+    if (!state.dragging) return;
+    const dx = e.clientX - state.lastX;
+    const dy = e.clientY - state.lastY;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+
+    const degPerPx = state.cam.fov / Math.max(200, glCanvas.clientHeight);
+    const sign = state.dragMode === 'grab' ? -1 : 1;
+    const dYaw = dx * degPerPx * sign * 1.15;
+    const dPitch = dy * degPerPx * -sign * 1.15;
+    state.cam.yaw += dYaw;
+    state.cam.pitch += dPitch;
+    state.cam.velYaw = dYaw * 18;
+    state.cam.velPitch = dPitch * 18;
+    clampCamera();
+  });
+
+  function endGLPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) {
+      state.dragging = false;
+      glCanvas.classList.remove('dragging');
+    }
+  }
+  glCanvas.addEventListener('pointerup', endGLPointer);
+  glCanvas.addEventListener('pointercancel', endGLPointer);
+
+  glCanvas.addEventListener('dblclick', () => resetCamera());
+
+  glCanvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.0014);
+    state.cam.targetFov *= factor;
+    clampCamera();
+  }, { passive: false });
+
+  // Pointer drag on Flat / Object canvas
+  let objAccumX = 0, objAccumY = 0;
+  flatCanvas.addEventListener('pointerdown', e => {
+    flatCanvas.setPointerCapture(e.pointerId);
+    state.dragging = true;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    objAccumX = 0; objAccumY = 0;
+    flatCanvas.classList.add('dragging');
+  });
+
+  flatCanvas.addEventListener('pointermove', e => {
+    if (!state.dragging) return;
+    const dx = e.clientX - state.lastX;
+    const dy = e.clientY - state.lastY;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    const node = currentNode();
+    if (node && node.kind === 'object') {
+      objAccumX += dx;
+      objAccumY += dy;
+      const stepX = 14, stepY = 20;
+      if (Math.abs(objAccumX) >= stepX) {
+        const delta = Math.trunc(objAccumX / stepX);
+        objAccumX -= delta * stepX;
+        state.obj.col = ((state.obj.col + delta) % node.cols + node.cols) % node.cols;
+      }
+      if (Math.abs(objAccumY) >= stepY) {
+        const delta = Math.trunc(objAccumY / stepY);
+        objAccumY -= delta * stepY;
+        state.obj.row = Math.max(0, Math.min(node.rows - 1, state.obj.row + delta));
+      }
+    } else {
+      state.flat.panX += dx;
+      state.flat.panY += dy;
+    }
+  });
+
+  flatCanvas.addEventListener('pointerup', () => { state.dragging = false; flatCanvas.classList.remove('dragging'); });
+  flatCanvas.addEventListener('pointercancel', () => { state.dragging = false; flatCanvas.classList.remove('dragging'); });
+  flatCanvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.flat.zoom = Math.max(0.5, Math.min(12, state.flat.zoom * Math.exp(-e.deltaY * 0.0016)));
+  }, { passive: false });
+  flatCanvas.addEventListener('dblclick', () => { state.flat.panX = 0; state.flat.panY = 0; state.flat.zoom = 1; });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    state.keys.add(e.code);
+    if (e.code === 'Space') {
+      e.preventDefault();
+      state.autoSpin = !state.autoSpin;
+      document.getElementById('btnAutoSpin').classList.toggle('active', state.autoSpin);
+    } else if (e.code === 'KeyR') {
+      resetCamera();
+      state.flat.panX = 0; state.flat.panY = 0; state.flat.zoom = 1;
+    } else if (e.code === 'KeyF') {
+      toggleFullscreen();
+    } else if (e.code === 'KeyI') {
+      toggleInspector();
+    } else if (e.code === 'KeyL') {
+      sidebar.classList.toggle('collapsed');
+    } else if (e.code === 'Digit1') {
+      setViewMode('3d');
+    } else if (e.code === 'Digit2') {
+      setViewMode('flat');
+    } else if (e.code === 'BracketLeft' && state.files.length > 1) {
+      selectFile((state.currentFileIdx - 1 + state.files.length) % state.files.length);
+    } else if (e.code === 'BracketRight' && state.files.length > 1) {
+      selectFile((state.currentFileIdx + 1) % state.files.length);
+    }
+  });
+
+  window.addEventListener('keyup', e => state.keys.delete(e.code));
+
+  // Buttons wiring
+  document.getElementById('btnOpenFiles').onclick = () => fileInput.click();
+  document.getElementById('btnOpenTop').onclick = () => fileInput.click();
+  document.getElementById('btnAddMore').onclick = () => fileInput.click();
+  document.getElementById('btnOpenFolder').onclick = () => folderInput.click();
+
+  fileInput.onchange = e => { if (e.target.files.length) loadFiles(e.target.files); fileInput.value = ''; };
+  folderInput.onchange = e => { if (e.target.files.length) loadFiles(e.target.files); folderInput.value = ''; };
+
+  document.getElementById('btnToggleSide').onclick = () => sidebar.classList.toggle('collapsed');
+  document.getElementById('btnCloseSide').onclick = () => sidebar.classList.add('collapsed');
+  document.getElementById('btnPrevFile').onclick = () => selectFile((state.currentFileIdx - 1 + state.files.length) % state.files.length);
+  document.getElementById('btnNextFile').onclick = () => selectFile((state.currentFileIdx + 1) % state.files.length);
+  document.getElementById('btnMode3D').addEventListener('click', e => { e.stopPropagation(); setViewMode('3d'); });
+  document.getElementById('btnModeFlat').addEventListener('click', e => { e.stopPropagation(); setViewMode('flat'); });
+  document.getElementById('btnReset').onclick = () => { resetCamera(); state.flat.panX = 0; state.flat.panY = 0; state.flat.zoom = 1; };
+  document.getElementById('btnZoomIn').onclick = () => {
+    if (state.viewMode === '3d') { state.cam.targetFov *= 0.8; clampCamera(); }
+    else state.flat.zoom = Math.min(12, state.flat.zoom * 1.25);
+  };
+  document.getElementById('btnZoomOut').onclick = () => {
+    if (state.viewMode === '3d') { state.cam.targetFov *= 1.25; clampCamera(); }
+    else state.flat.zoom = Math.max(0.5, state.flat.zoom * 0.8);
+  };
+  document.getElementById('btnAutoSpin').onclick = e => {
+    state.autoSpin = !state.autoSpin;
+    e.currentTarget.classList.toggle('active', state.autoSpin);
+  };
+  document.getElementById('btnDragStyle').onclick = e => {
+    state.dragMode = state.dragMode === 'grab' ? 'push' : 'grab';
+    e.currentTarget.textContent = state.dragMode === 'grab' ? 'Drag: Grab' : 'Drag: Classic';
+    glCanvas.classList.toggle('push-mode', state.dragMode === 'push');
+  };
+
+  function toggleInspector() {
+    const show = !inspectorEl.classList.contains('visible');
+    inspectorEl.classList.toggle('visible', show);
+    document.getElementById('btnInspector').classList.toggle('active', show);
+  }
+  document.getElementById('btnInspector').onclick = toggleInspector;
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  }
+  document.getElementById('btnFullscreen').onclick = toggleFullscreen;
+
+  nodeSelect.onchange = e => activateNode(parseInt(e.target.value, 10) || 0);
+
+  document.getElementById('btnExportStrip').onclick = () => {
+    if (!state.flat.canvas) return;
+    downloadCanvas(state.flat.canvas, `${exportBaseName()}_stitched.png`);
+    showToast(`Exported ${state.flat.canvas.width}×${state.flat.canvas.height} stitched PNG`);
+  };
+  document.getElementById('btnExportEqui').onclick = exportEquirectangular;
+  document.getElementById('btnExportView').onclick = () => {
+    const activeCanvas = state.viewMode === '3d' ? glCanvas : flatCanvas;
+    downloadCanvas(activeCanvas, `${exportBaseName()}_view.png`);
+    showToast('Saved current view snapshot');
+  };
+
+  // Drag & Drop support across the entire window
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => {
+    e.preventDefault();
+    dragDepth++;
+    if (welcomeEl.classList.contains('hidden')) dragVeil.classList.add('visible');
+    else dropCard.classList.add('drag-over');
+  });
+  window.addEventListener('dragover', e => { e.preventDefault(); });
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      dragVeil.classList.remove('visible');
+      dropCard.classList.remove('drag-over');
+    }
+  });
+  window.addEventListener('drop', async e => {
+    e.preventDefault();
+    dragDepth = 0;
+    dragVeil.classList.remove('visible');
+    dropCard.classList.remove('drag-over');
+
+    // Support dropping folders as well as files via DataTransferItem.webkitGetAsEntry
+    const items = e.dataTransfer?.items;
+    if (items && items.length && items[0].webkitGetAsEntry) {
+      const collected = [];
+      const walkEntry = entry => new Promise(resolve => {
+        if (entry.isFile) {
+          entry.file(f => { collected.push(f); resolve(); }, () => resolve());
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          const readAll = () => reader.readEntries(async entries => {
+            if (!entries.length) return resolve();
+            for (const ent of entries) await walkEntry(ent);
+            readAll();
+          }, () => resolve());
+          readAll();
+        } else resolve();
+      });
+      const entries = [];
+      for (let i = 0; i < items.length; i++) {
+        const ent = items[i].webkitGetAsEntry();
+        if (ent) entries.push(ent);
+      }
+      for (const ent of entries) await walkEntry(ent);
+      if (collected.length) { loadFiles(collected); return; }
+    }
+    if (e.dataTransfer?.files?.length) loadFiles(e.dataTransfer.files);
+  });
+
+  // Built-in example loader (works on GitHub Pages / HTTP; hidden on local file://)
+  const EXAMPLE_URLS = [
+    'examples/b1.mov',
+    'examples/a2.mov',
+    'examples/a3.mov',
+    'examples/c1.mov'
+  ];
+
+  async function loadUrls(urls) {
+    setLoading(true, 'Fetching example QuickTime VR files…');
+    const fetched = [];
+    for (let i = 0; i < urls.length; i++) {
+      const u = urls[i];
+      const name = decodeURIComponent(u.split('/').pop());
+      setLoading(true, `Downloading ${name} (${i + 1}/${urls.length})…`);
+      try {
+        const res = await fetch(u);
+        if (!res.ok) continue;
+        const blob = await res.blob();
+        fetched.push(new File([blob], name, { type: 'video/quicktime' }));
+      } catch (err) { console.warn('fetch failed:', u, err); }
+    }
+    setLoading(false);
+    if (fetched.length) {
+      await loadFiles(fetched);
+    } else {
+      showToast('Could not load example files (open via HTTPS/GitHub Pages or drag .mov files directly).', true);
+    }
+  }
+
+  const btnLoadExamples = document.getElementById('btnLoadExamples');
+  if (btnLoadExamples) {
+    if (window.location.protocol === 'file:') {
+      btnLoadExamples.style.display = 'none';
+    } else {
+      btnLoadExamples.addEventListener('click', () => loadUrls(EXAMPLE_URLS));
+    }
+  }
+
+  // Allow optional ?autoload=url1,url2 when served over HTTP/HTTPS
+  const params = new URLSearchParams(window.location.search);
+  const autoList = params.get('autoload');
+  if (autoList) {
+    const urls = autoList.split(',').filter(Boolean);
+    if (urls.length) loadUrls(urls);
+  }
+})();
+</script>
+</body>
+</html>
